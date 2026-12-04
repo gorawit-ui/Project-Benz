@@ -937,7 +937,7 @@ export default function ExpenseForm({
         <ActionButton
           type="submit"
           disabled={submitting || checkingDuplicate}
-          className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 w-full shadow-lg shadow-emerald-950/10 sm:static sm:shadow-none"
+          className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 w-[calc(100%-4.5rem)] shadow-lg sm:w-full shadow-emerald-950/10 sm:static sm:shadow-none"
         >
           {submitting ? "กำลังบันทึก..." : checkingDuplicate ? "กำลังตรวจสอบรายการซ้ำ..." : "บันทึกรายการ (รอตรวจ)"}
         </ActionButton>

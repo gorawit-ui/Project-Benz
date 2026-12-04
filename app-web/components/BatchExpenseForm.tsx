@@ -554,7 +554,7 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         ))}
 
         {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-        <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-[var(--line)] bg-white/95 p-3 shadow-xl backdrop-blur sm:static sm:shadow-sm">
+        <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 mr-[4.5rem] rounded-2xl sm:mr-0 border border-[var(--line)] bg-white/95 p-3 shadow-xl backdrop-blur sm:static sm:shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-3 text-sm">
             <div>
               <p className="font-semibold text-[var(--ink)]">พร้อมบันทึก {readyCount} จาก {entries.length} บิล</p>
