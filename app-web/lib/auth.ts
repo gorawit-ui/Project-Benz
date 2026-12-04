@@ -99,8 +99,9 @@ export const authOptions: NextAuthOptions = {
   callbacks: {
     // Reject sign-in for anyone outside the @tdfb.co Google Workspace domain,
     // AND for anyone not yet bound to a team in lib/teams.ts. During the GM
-    // pilot this means only the 3 configured GM emails can sign in at all —
-    // every other @tdfb.co account is turned away until its team is added.
+    // pilot this means only the emails configured in lib/teams.ts can sign
+    // in at all — every other @tdfb.co account is turned away until its
+    // team is added.
     async signIn({ user }) {
       const email = user.email?.toLowerCase() ?? "";
       if (!email.endsWith(`@${ALLOWED_EMAIL_DOMAIN}`)) return false;
@@ -130,6 +131,13 @@ export const authOptions: NextAuthOptions = {
         token.team = team ? { key: team.key, name: team.name } : undefined;
         return token;
       }
+
+      // Re-resolve the team on every request, not just at sign-in: someone
+      // removed from lib/teams.ts otherwise kept full access for the rest of
+      // the session (30 days by default). No team means every API route
+      // refuses them, and the pages send them back to sign in.
+      const currentTeam = getTeamForEmail(token.email);
+      token.team = currentTeam ? { key: currentTeam.key, name: currentTeam.name } : undefined;
 
       if (token.accessTokenExpires && Date.now() < token.accessTokenExpires) {
         return token;

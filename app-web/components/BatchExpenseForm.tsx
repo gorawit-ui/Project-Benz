@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation";
 import type { DocumentType, FundType } from "@/lib/sheets";
 import type { ExtractedReceiptData } from "@/lib/ocr";
-import { getAccNameForCategory, matchCategoryAndAccName } from "@/lib/categoryMapping";
+import { ACC_NAME_OPTIONS, CATEGORY_OPTIONS, getAccNameForCategory, matchCategoryAndAccName } from "@/lib/categoryMapping";
 import { runWithConcurrency } from "@/lib/concurrency";
 import { requestOcr } from "@/lib/ocrClient";
+import { prepareFileForUpload } from "@/lib/imageForOcr";
 import { ActionButton, PageShell, SectionHeading, Surface } from "./ui";
 import OcrProgressOverlay from "./OcrProgressOverlay";
+import ComboBox from "./ComboBox";
 import SuccessDialog from "./SuccessDialog";
 
 const DOCUMENT_TYPES: DocumentType[] = ["ใบเสร็จรับเงิน", "ใบกำกับภาษี", "บิลเงินสด", "บิลทางด่วน", "สลิป Grab"];
@@ -54,7 +56,14 @@ type Entry = {
   form: FormState;
   ocrState: "loading" | "done" | "warning";
   ocrText: string;
+  /** The user chose the fund type by hand — the server's ฿20,000 rule leaves it alone. */
+  fundTypeLocked: boolean;
+  /** "อาจซ้ำกับ GM00012" etc., from the server's pre-save duplicate check. */
+  duplicateLabel?: string;
 };
+
+/** Shape of a row the batch endpoint reports as saved (only what's needed here). */
+type SavedRow = { id: string; receiptFileLink: string; fundType: FundType };
 
 const emptyForm = (): FormState => ({
   fundType: "เงินสดย่อย",
@@ -168,11 +177,17 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
       form: emptyForm(),
       ocrState: "loading",
       ocrText: "กำลังอ่านข้อมูลจากเอกสาร...",
+      fundTypeLocked: false,
     }))
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState<number | null>(null);
+  // How many of the last save were filed as เงินทดรองจ่าย by the ฿20,000 rule.
+  const [autoAdvanceCount, setAutoAdvanceCount] = useState(0);
+  // Set when the server's pre-save check flagged possible duplicates: the
+  // next press of the save button confirms them instead of re-checking.
+  const [duplicatesPending, setDuplicatesPending] = useState(false);
   // How many entries were still on the page after the last save — decides
   // whether this was a partial save (stay here) or the last one (go to the
   // dashboard).
@@ -200,7 +215,7 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
               ...item,
               form: { ...item.form, ...ocrPatch(data) },
               ocrState: data.confidence === "low" ? "warning" : "done",
-              ocrText: data.confidence === "low" ? "อ่านได้ไม่ชัด กรุณาตรวจทานก่อนบันทึก" : "OCR อ่านข้อมูลแล้ว กรุณาตรวจทานและแก้ไขได้",
+              ocrText: data.confidence === "low" ? "อ่านได้ไม่ชัด กรุณาตรวจทานก่อนบันทึก" : "อ่านข้อมูลแล้ว กรุณาตรวจทานและแก้ไขได้",
             }
           : item
       ));
@@ -231,7 +246,9 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   }, []);
 
   function update(key: string, patch: Partial<FormState>) {
-    setEntries((current) => current.map((entry) => entry.key === key ? { ...entry, form: { ...entry.form, ...patch } } : entry));
+    setEntries((current) => current.map((entry) => entry.key === key ? { ...entry, form: { ...entry.form, ...patch }, duplicateLabel: undefined } : entry));
+    // Any edit can change what is or isn't a duplicate — check again on save.
+    setDuplicatesPending(false);
   }
 
   function updateBeforeVat(key: string, value: string) {
@@ -270,7 +287,8 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
 
   async function upload(entry: Entry): Promise<string> {
     const payload = new FormData();
-    payload.append("file", entry.file);
+    // A recent phone photo can exceed Vercel's 4.5 MB request limit; see prepareFileForUpload.
+    payload.append("file", await prepareFileForUpload(entry.file));
     payload.append("supplierName", entry.form.supplierNameEn || entry.form.supplierNameTh || entry.file.name);
     const res = await fetch("/api/upload", { method: "POST", body: payload });
     const json = await res.json().catch(() => ({}));
@@ -305,32 +323,68 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
     }
 
     setSubmitting(true);
+    const toItem = (entry: Entry, receiptFileLink = "") => ({
+      ...entry.form,
+      amountBeforeVat: entry.form.hasVat ? Number(entry.form.amountBeforeVat) : Number(entry.form.grandTotal),
+      vatAmount: entry.form.hasVat ? Number(entry.form.vatAmount) : 0,
+      grandTotal: Number(entry.form.grandTotal),
+      fundTypeLocked: entry.fundTypeLocked,
+      receiptFileLink,
+    });
+    const post = (body: object) =>
+      fetch("/api/expenses/batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
     try {
+      // 1. Check everything first, writing nothing and uploading nothing —
+      //    a duplicate used to surface only after every file was already in
+      //    Drive, leaving orphans behind on every retry.
+      if (!duplicatesPending) {
+        const checkRes = await post({ items: ready.map((entry) => toItem(entry)), dryRun: true });
+        const check = await checkRes.json().catch(() => ({}));
+        if (checkRes.status === 409 && Array.isArray(check.duplicates)) {
+          const labels = new Map<string, string>();
+          for (const dup of check.duplicates as { index: number; label: string }[]) {
+            const entry = ready[dup.index];
+            if (entry) labels.set(entry.key, dup.label);
+          }
+          setEntries((current) => current.map((entry) => labels.has(entry.key) ? { ...entry, duplicateLabel: labels.get(entry.key) } : entry));
+          setDuplicatesPending(true);
+          setError(`พบ ${labels.size} บิลที่อาจซ้ำกับรายการที่มีอยู่ (ดูป้ายสีแดงที่บิล) — ถ้าตรวจแล้วไม่ซ้ำจริง กดบันทึกอีกครั้งเพื่อยืนยัน หรือแก้ข้อมูลก่อน`);
+          return;
+        }
+        if (!checkRes.ok) throw new Error(check.error || "ตรวจข้อมูลก่อนบันทึกไม่สำเร็จ");
+      }
+
+      // 2. Upload, then save.
       const receiptFileLinks = await Promise.all(ready.map(upload));
-      const res = await fetch("/api/expenses/batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items: ready.map((entry, index) => ({
-            ...entry.form,
-            amountBeforeVat: entry.form.hasVat ? Number(entry.form.amountBeforeVat) : Number(entry.form.grandTotal),
-            vatAmount: entry.form.hasVat ? Number(entry.form.vatAmount) : 0,
-            grandTotal: Number(entry.form.grandTotal),
-            receiptFileLink: receiptFileLinks[index],
-          })),
-        }),
+      const res = await post({
+        items: ready.map((entry, index) => toItem(entry, receiptFileLinks[index])),
+        confirmDuplicates: duplicatesPending,
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "บันทึกชุดเอกสารไม่สำเร็จ");
 
-      // The endpoint is all-or-nothing, so a 2xx means every submitted entry
-      // is now a row. Drop exactly those and keep the rest reading.
-      const savedKeys = new Set(ready.map((entry) => entry.key));
-      savedKeys.forEach((key) => savedKeysRef.current.add(key));
-      const remaining = entries.filter((entry) => !savedKeys.has(entry.key));
-      setEntries(remaining);
-      setSavedCount(ready.length);
-      setRemainingAfterSave(remaining.length);
+      // A part-way failure still reports which rows were written (`rows`):
+      // drop exactly those and keep the rest on screen to resubmit, instead
+      // of treating the whole set as failed and inviting a duplicate retry.
+      const savedRows: SavedRow[] = Array.isArray(json.rows) ? json.rows : [];
+      const rowByLink = new Map(savedRows.map((row) => [row.receiptFileLink, row]));
+      const savedEntries = ready.filter((entry, index) => rowByLink.has(receiptFileLinks[index]));
+      if (savedEntries.length > 0) {
+        const savedKeys = new Set(savedEntries.map((entry) => entry.key));
+        savedKeys.forEach((key) => savedKeysRef.current.add(key));
+        const remaining = entries.filter((entry) => !savedKeys.has(entry.key));
+        setEntries(remaining);
+        setSavedCount(savedEntries.length);
+        setRemainingAfterSave(remaining.length);
+        setAutoAdvanceCount(
+          ready.filter(
+            (entry, index) =>
+              rowByLink.get(receiptFileLinks[index])?.fundType === "เงินทดรองจ่าย" && entry.form.fundType !== "เงินทดรองจ่าย"
+          ).length
+        );
+        setDuplicatesPending(false);
+      }
+      if (!res.ok) throw new Error(json.error || "บันทึกชุดเอกสารไม่สำเร็จ");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "บันทึกชุดเอกสารไม่สำเร็จ");
     } finally {
@@ -348,16 +402,18 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   const stillReadingCount = entries.filter((entry) => entry.ocrState === "loading").length;
   const canSubmit = readyCount >= MIN_BATCH_SUBMIT;
   const readyTotal = entries.filter(isEntryReady).reduce((sum, entry) => sum + (Number(entry.form.grandTotal) || 0), 0);
+  const autoAdvanceNote =
+    autoAdvanceCount > 0 ? ` (${autoAdvanceCount} บิลถูกจัดเป็นเงินทดรองจ่ายอัตโนมัติ เพราะเงินสดย่อยเดือนนี้ครบ ฿20,000)` : "";
   const ocrCompletedCount = entries.filter((entry) => entry.ocrState !== "loading").length;
   const ocrCurrentFile = entries.find((entry) => entry.ocrState === "loading")?.file.name;
 
   return (
     <>
     <PageShell>
-      <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--brand)]">Batch expense entry</p>
+      <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--brand)]">บันทึกหลายบิล</p>
       <h1 className="mt-1 text-2xl font-bold text-[var(--ink)]">ตรวจข้อมูล {entries.length} เอกสารก่อนบันทึก</h1>
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-        OCR อ่านเอกสารทุกใบแล้ว ให้ตรวจและแก้ข้อมูลของแต่ละบิลก่อนกดบันทึกครั้งเดียว ระบบจะอัปโหลดทั้งหมดและบันทึกเป็นรายการแยกบิล โดยผ่านอัตโนมัติ
+        ระบบกำลังอ่านบิลทีละใบ บิลที่อ่านเสร็จแล้วตรวจและแก้ข้อมูลได้เลย บิลที่ตรวจครบจะบันทึกเป็นรายการแยกบิลและผ่านอัตโนมัติ ส่วนประเภทเงินระบบจะจัดให้ตามวงเงินสดย่อย ฿20,000 ต่อเดือน
       </p>
 
       <form onSubmit={submit} className="mt-6 space-y-5">
@@ -367,8 +423,13 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
             <div className={`mb-3 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${isEntryComplete(entry) ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>
               {isEntryComplete(entry) ? "พร้อมบันทึก" : "ยังมีข้อมูลที่ต้องตรวจ"}
             </div>
+            {entry.duplicateLabel && (
+              <div className="mb-3 ml-2 inline-flex rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-800">
+                ⚠️ {entry.duplicateLabel}
+              </div>
+            )}
             <div className={"mt-3 rounded-lg px-3 py-2 text-xs " + (entry.ocrState === "done" ? "bg-emerald-50 text-emerald-800" : entry.ocrState === "loading" ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-900")}>
-              <p>{entry.ocrState === "loading" ? "กำลัง OCR..." : entry.ocrState === "done" ? "OCR สำเร็จ — ตรวจข้อมูลก่อนส่ง" : entry.ocrText}</p>
+              <p>{entry.ocrState === "loading" ? "กำลังอ่านบิล..." : entry.ocrState === "done" ? "อ่านบิลสำเร็จ — ตรวจข้อมูลก่อนส่ง" : entry.ocrText}</p>
               {/* A timed-out or overloaded read is worth another go on this
                   one file, without re-reading the whole batch. */}
               {entry.ocrState === "warning" && (
@@ -410,15 +471,34 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
             </label>
 
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className={labelClass}>หมวดหมู่ (ตาม Odoo)
-                <input required className={inputClass} value={entry.form.odooCategory} onChange={(e) => {
-                  const value = e.target.value;
-                  update(entry.key, { odooCategory: value, ...(getAccNameForCategory(value) ? { accName: getAccNameForCategory(value) } : {}) });
-                }} />
-              </label>
-              <label className={labelClass}>ชื่อบัญชี (Acc name)
-                <input className={inputClass} value={entry.form.accName} onChange={(e) => update(entry.key, { accName: e.target.value })} />
-              </label>
+              {/* Same searchable picker as a single bill — a plain input made
+                  people type the exact "[CODE] label" by hand. */}
+              <div>
+                <label className={labelClass} htmlFor={`category-${entry.key}`}>หมวดหมู่ (ตาม Odoo)</label>
+                <ComboBox
+                  id={`category-${entry.key}`}
+                  className={inputClass}
+                  options={CATEGORY_OPTIONS}
+                  value={entry.form.odooCategory}
+                  onChange={(value) => {
+                    const paired = getAccNameForCategory(value);
+                    update(entry.key, { odooCategory: value, ...(paired ? { accName: paired } : {}) });
+                  }}
+                  placeholder="พิมพ์เพื่อค้นหา เช่น เดินทาง, อาหาร"
+                  required
+                />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor={`acc-${entry.key}`}>ชื่อบัญชี (Acc name)</label>
+                <ComboBox
+                  id={`acc-${entry.key}`}
+                  className={inputClass}
+                  options={ACC_NAME_OPTIONS}
+                  value={entry.form.accName}
+                  onChange={(value) => update(entry.key, { accName: value })}
+                  placeholder="พิมพ์เพื่อค้นหา เช่น สวัสดิการ, ไฟฟ้า"
+                />
+              </div>
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5">
@@ -454,7 +534,14 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
 
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className={labelClass}>ประเภทเงิน
-                <select className={inputClass} value={entry.form.fundType} onChange={(e) => update(entry.key, { fundType: e.target.value as FundType })}>
+                <select
+                  className={inputClass}
+                  value={entry.form.fundType}
+                  onChange={(e) => {
+                    update(entry.key, { fundType: e.target.value as FundType });
+                    setEntries((current) => current.map((item) => item.key === entry.key ? { ...item, fundTypeLocked: true } : item));
+                  }}
+                >
                   <option value="เงินสดย่อย">เงินสดย่อย</option>
                   <option value="เงินทดรองจ่าย">เงินทดรองจ่าย</option>
                 </select>
@@ -467,7 +554,7 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         ))}
 
         {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-        <div className="sticky bottom-3 z-20 rounded-2xl border border-[var(--line)] bg-white/95 p-3 shadow-xl backdrop-blur sm:static sm:shadow-sm">
+        <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-[var(--line)] bg-white/95 p-3 shadow-xl backdrop-blur sm:static sm:shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-3 text-sm">
             <div>
               <p className="font-semibold text-[var(--ink)]">พร้อมบันทึก {readyCount} จาก {entries.length} บิล</p>
@@ -481,7 +568,9 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
           </div>
           <ActionButton type="submit" disabled={submitting || !canSubmit} className="w-full">
             {submitting
-              ? "กำลังอัปโหลดและบันทึก..."
+              ? "กำลังตรวจ อัปโหลด และบันทึก..."
+              : canSubmit && duplicatesPending
+                ? `ยืนยันบันทึก ${readyCount} บิล (รวมบิลที่อาจซ้ำ)`
               : canSubmit
                 ? `บันทึก ${readyCount} บิลที่พร้อม และผ่านอัตโนมัติ`
                 : `ต้องมีบิลที่ตรวจครบอย่างน้อย ${MIN_BATCH_SUBMIT} ใบ (พร้อม ${readyCount} ใบ)`}
@@ -500,7 +589,7 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         remainingAfterSave > 0 ? (
           <SuccessDialog
             title="บันทึกสำเร็จแล้ว"
-            detail={`บันทึก ${savedCount} บิลแล้ว สถานะเป็น “ตรวจแล้ว” ส่วนที่เหลือยังอยู่ในหน้านี้เพื่อให้ตรวจและส่งต่อได้`}
+            detail={`บันทึก ${savedCount} บิลแล้ว สถานะเป็น “ตรวจแล้ว”${autoAdvanceNote} ส่วนที่เหลือยังอยู่ในหน้านี้เพื่อให้ตรวจและส่งต่อได้`}
             primaryLabel="ตรวจบิลที่เหลือต่อ"
             onPrimary={() => setSavedCount(null)}
             onClose={() => setSavedCount(null)}
@@ -508,10 +597,10 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         ) : (
           <SuccessDialog
             title="บันทึกสำเร็จแล้ว"
-            detail={`อัปโหลดและบันทึก ${savedCount} บิลลง Google Sheet แล้ว สถานะเป็น “ตรวจแล้ว” กำลังพาไปหน้า Dashboard`}
+            detail={`อัปโหลดและบันทึก ${savedCount} บิลลง Google Sheet แล้ว สถานะเป็น “ตรวจแล้ว”${autoAdvanceNote} กำลังพาไปหน้า Dashboard`}
             primaryLabel="ไปที่ Dashboard ตอนนี้"
             onPrimary={() => router.push("/dashboard")}
-            autoRedirectSeconds={2}
+            autoRedirectSeconds={autoAdvanceCount > 0 ? 5 : 2}
           />
         )
       )}

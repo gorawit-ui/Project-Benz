@@ -34,6 +34,9 @@ export function findDuplicateExpense(rows: ExpenseRow[], candidate: DuplicateCan
   return (
     rows.find(
       (row) =>
+        // A cancelled row no longer counts: re-entering a bill after
+        // cancelling the wrong version of it is exactly what cancel is for.
+        row.status !== "ยกเลิก" &&
         normalizeVendorName(row.supplierNameTh) === candidateVendor &&
         row.grandTotal === candidate.grandTotal &&
         row.billDate === candidate.billDate

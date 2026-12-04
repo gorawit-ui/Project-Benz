@@ -12,6 +12,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useSession } from "next-auth/react";
 import BilliMascot from "./BilliMascot";
+import { prepareFileForUpload } from "@/lib/imageForOcr";
 
 type SubmitMessage = { type: "success" | "error"; text: string };
 
@@ -46,7 +47,7 @@ export default function ReportBugButton() {
       const body = new FormData();
       body.append("message", description);
       if (screenshot) {
-        body.append("screenshot", screenshot);
+        body.append("screenshot", await prepareFileForUpload(screenshot));
       }
       const res = await fetch("/api/report-bug", { method: "POST", body });
       const json = await res.json().catch(() => ({}));

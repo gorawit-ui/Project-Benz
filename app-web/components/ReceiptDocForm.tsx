@@ -6,6 +6,8 @@ import type { ExpenseRow } from "@/lib/sheets";
 import type { PayeeTemplate } from "@/lib/payeeTemplates";
 import { formatThaiNationalId } from "@/lib/thaiId";
 import ComboBox from "./ComboBox";
+import { prepareFileForUpload } from "@/lib/imageForOcr";
+import { formatThaiMonthLabel } from "@/lib/month";
 
 export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName: string }) {
   const [payeeName, setPayeeName] = useState(defaultPayeeName);
@@ -44,17 +46,25 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
     return () => toastTimersRef.current.forEach(clearTimeout);
   }, []);
 
-  // รอตรวจ rows this เอกสารรับเงิน can optionally be linked to — see
-  // "ผูกกับรายการค่าใช้จ่าย (ถ้ามี)" below. Fetched once on mount; failing to
-  // load this list is a convenience miss only, never blocks the form.
-  const [pendingRows, setPendingRows] = useState<ExpenseRow[]>([]);
+  // Cash-bill rows this เอกสารรับเงิน can optionally be linked to — see
+  // "ผูกกับบิลเงินสด (ถ้ามี)" below. This month's AND last month's: a cash
+  // bill dated in late November is often handled in December, and showing
+  // only the current month hid it. Each row carries the month tab it lives
+  // in, which /api/receipt-doc needs to write the link back. Fetched once on
+  // mount; failing to load is a convenience miss only, never blocks the form.
+  const [pendingRows, setPendingRows] = useState<{ row: ExpenseRow; month: string }[]>([]);
   const [expenseRowId, setExpenseRowId] = useState("");
-  // The month tab pendingRows was loaded from — needed so linking back to a
-  // row (see /api/receipt-doc's `monthTab` field) writes into the correct
-  // per-month sheet tab instead of being silently skipped.
-  const [pendingRowsMonth, setPendingRowsMonth] = useState<string | null>(null);
+  const pendingRowsMonth = pendingRows.find((item) => item.row.id === expenseRowId)?.month ?? null;
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  // The success card renders below the submit button — out of view on a
+  // phone, so the finished document looked like nothing had happened.
+  const successRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!downloadUrl) return;
+    successRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    successRef.current?.focus({ preventScroll: true });
+  }, [downloadUrl]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Saved ผู้รับเงิน (name + ID number + ID-card image). Picking one fills the
@@ -160,7 +170,7 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       const body = new FormData();
       body.append("payeeName", payeeName.trim());
       body.append("idNumber", idNumber.trim());
-      if (idCardImage) body.append("idCardImage", idCardImage);
+      if (idCardImage) body.append("idCardImage", await prepareFileForUpload(idCardImage));
       // Preserve the already-stored image when re-saving without a new file.
       if (selectedTemplate?.payeeName === payeeName.trim()) {
         body.append("existingIdCardFileId", selectedTemplate.idCardFileId);
@@ -184,17 +194,23 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/expenses")
-      .then((res) => (res.ok ? res.json() : { rows: [], month: null }))
-      .then((data) => {
-        if (cancelled) return;
-        const rows = (data.rows ?? []) as ExpenseRow[];
-        setPendingRows(rows.filter((row) => row.documentType === "บิลเงินสด" && !row.receiptDocLink));
-        setPendingRowsMonth((data.month as string | undefined) ?? null);
-      })
-      .catch(() => {
-        // listing รอตรวจ rows to link is a convenience only — leave the dropdown empty
-      });
+    const now = new Date();
+    const lastMonth = formatThaiMonthLabel(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    const loadMonth = (url: string) =>
+      fetch(url)
+        .then((res) => (res.ok ? res.json() : { rows: [], month: null }))
+        .then((data) =>
+          ((data.rows ?? []) as ExpenseRow[])
+            .filter((row) => row.documentType === "บิลเงินสด" && !row.receiptDocLink && row.status !== "ยกเลิก")
+            .map((row) => ({ row, month: String(data.month ?? "") }))
+        )
+        .catch(() => [] as { row: ExpenseRow; month: string }[]);
+    // Listing cash bills to link is a convenience only — a failed month just leaves fewer options.
+    Promise.all([loadMonth("/api/expenses"), loadMonth(`/api/expenses?month=${encodeURIComponent(lastMonth)}`)]).then(
+      ([current, previous]) => {
+        if (!cancelled) setPendingRows([...current, ...previous].filter((item) => item.month));
+      }
+    );
     return () => {
       cancelled = true;
     };
@@ -240,7 +256,7 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       formData.append("idNumber", idNumber);
       formData.append("expenseDetail", expenseDetail);
       formData.append("amountNumber", amountText);
-      if (idCardImage) formData.append("idCardImage", idCardImage);
+      if (idCardImage) formData.append("idCardImage", await prepareFileForUpload(idCardImage));
       // No fresh photo but a template is in use → let the server pull that
       // payee's stored card image out of Drive by id.
       else if (selectedTemplate?.idCardFileId) {
@@ -560,7 +576,7 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
         <label className={labelClass}>ผูกกับบิลเงินสด (ถ้ามี)</label>
         <select className={inputClass} value={expenseRowId} onChange={(e) => setExpenseRowId(e.target.value)}>
           <option value="">ไม่ผูกกับรายการใด</option>
-          {pendingRows.map((row) => (
+          {pendingRows.map(({ row }) => (
             <option key={row.id} value={row.id}>
               {row.id} — {row.supplierNameTh || row.supplierNameEn || "ไม่ระบุซัพพลายเออร์"} ฿
               {row.grandTotal.toLocaleString("th-TH")} ({row.billDate})
@@ -586,7 +602,7 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       {/* Finishing a receipt document is more work than anything else in the
           app, so the payoff gets more than a toast that vanishes. */}
       {downloadUrl && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-center">
+        <div ref={successRef} tabIndex={-1} className="scroll-mt-24 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-center outline-none">
           <p className="text-3xl">🎉</p>
           <p className="mt-2 text-sm font-semibold text-emerald-900">เอกสารพร้อมแล้ว!</p>
           <p className="mt-1 text-xs text-emerald-700">โหลดเก็บไว้ หรือเปิดดูใน Drive ได้เลย</p>

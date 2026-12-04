@@ -5,7 +5,7 @@
  * that go to Drive are chosen elsewhere — this only ever gates the OCR copy.
  */
 import { describe, it, expect } from "vitest";
-import { shouldDownscaleForOcr } from "../imageForOcr";
+import { shouldDownscaleForOcr, uploadPlanFor } from "../imageForOcr";
 
 const MB = 1_000_000;
 
@@ -30,5 +30,18 @@ describe("shouldDownscaleForOcr", () => {
 
   it("uses the given threshold when one is passed", () => {
     expect(shouldDownscaleForOcr({ type: "image/jpeg", size: 300_000 }, 200_000)).toBe(true);
+  });
+});
+
+describe("uploadPlanFor (the Drive copy)", () => {
+  it("keeps an original that fits under the upload limit", () => {
+    expect(uploadPlanFor({ type: "image/jpeg", size: 3 * MB })).toBe("as-is");
+    expect(uploadPlanFor({ type: "application/pdf", size: 3 * MB })).toBe("as-is");
+  });
+  it("shrinks a phone photo that would hit Vercel's 4.5 MB limit", () => {
+    expect(uploadPlanFor({ type: "image/jpeg", size: 8 * MB })).toBe("shrink");
+  });
+  it("refuses a large PDF up front instead of failing later with a 413", () => {
+    expect(uploadPlanFor({ type: "application/pdf", size: 8 * MB })).toBe("too-large");
   });
 });

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
-import { updateExpenseRowStatus, type ExpenseStatus } from "@/lib/sheets";
+import { StatusChangeError, updateExpenseRowStatus, type ExpenseStatus } from "@/lib/sheets";
+import { isMonthTabName } from "@/lib/month";
 
 const VALID_STATUSES: ExpenseStatus[] = ["รอตรวจ", "ตรวจแล้ว", "นับเข้าระบบ", "ต้องแก้ไข", "ยกเลิก"];
 
@@ -34,7 +35,7 @@ export async function POST(
     return NextResponse.json({ error: "invalid status" }, { status: 400 });
   }
 
-  if (!body.monthTab || typeof body.monthTab !== "string") {
+  if (!body.monthTab || typeof body.monthTab !== "string" || !isMonthTabName(body.monthTab)) {
     return NextResponse.json({ error: "missing monthTab" }, { status: 400 });
   }
 
@@ -44,6 +45,11 @@ export async function POST(
   if (status === "ยกเลิก" && !body.note?.trim()) {
     return NextResponse.json({ error: "กรุณาระบุเหตุผลที่ยกเลิกรายการ" }, { status: 400 });
   }
+  // Same for sending a bill back: the reason is the only thing telling
+  // whoever fixes it what to fix.
+  if (status === "ต้องแก้ไข" && !body.note?.trim()) {
+    return NextResponse.json({ error: "กรุณาระบุเหตุผลที่ต้องแก้ไข ในช่องหมายเหตุ" }, { status: 400 });
+  }
 
   try {
     await updateExpenseRowStatus(session.accessToken, team.sheetId, body.monthTab, id, status, {
@@ -52,6 +58,9 @@ export async function POST(
     });
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (err instanceof StatusChangeError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     console.error(`POST /api/expenses/${id}/status failed`, err);
     return NextResponse.json({ error: "อัปเดตสถานะไม่สำเร็จ" }, { status: 500 });
   }

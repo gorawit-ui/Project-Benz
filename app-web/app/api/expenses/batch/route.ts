@@ -3,45 +3,59 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
 import {
-  appendExpenseRow,
   ensureMonthTabExists,
-  generateExpenseId,
   listExpenseRows,
-  type DocumentType,
+  PartialSaveError,
+  saveNewExpenseRows,
   type ExpenseRow,
-  type FundType,
+  type NewExpenseRow,
 } from "@/lib/sheets";
 import { findDuplicateExpense } from "@/lib/duplicateCheck";
+import { parseExpenseInput, type ExpenseFields, type ExpenseInput } from "@/lib/expenseInput";
+import { MAX_BATCH_FILES } from "@/lib/batchFileLimit";
+import { monthLabelForBillDate } from "@/lib/month";
+import { classifyBatchFundTypes } from "@/lib/pettyCash";
 
 /**
- * Every item costs at least two sequential Sheets round-trips (an ID scan
- * across the month tabs, then the append), so a full 20-bill batch runs well
- * past Vercel's 10s default and died with the whole batch unsaved — after the
- * user had already reviewed all 20. 60s is the Hobby-plan ceiling.
+ * Saving runs several sequential Sheets round-trips (an id scan, one append
+ * per month tab, an id re-check); 60s is the Hobby-plan ceiling.
  */
 export const maxDuration = 60;
-import { monthLabelForBillDate } from "@/lib/month";
 
-const REQUIRED_FIELDS = ["fundType", "documentType", "documentNumber", "billDate", "supplierNameTh", "expenseDetail", "odooCategory", "grandTotal", "receiptFileLink"] as const;
-
-type BatchItem = Record<(typeof REQUIRED_FIELDS)[number], unknown> & {
-  poNumber?: string;
-  supplierNameEn?: string;
-  costCenter?: string;
-  accName?: string;
-  amountBeforeVat?: unknown;
-  vatAmount?: unknown;
-  hasVat?: boolean;
-};
-
-function normaliseTaxAmounts(item: BatchItem) {
-  const grandTotal = Number(item.grandTotal);
-  const hasVat = item.hasVat !== false;
-  const amountBeforeVat = hasVat ? Number(item.amountBeforeVat) : grandTotal;
-  const vatAmount = hasVat ? Number(item.vatAmount) : 0;
-  return { amountBeforeVat, vatAmount, grandTotal };
+/** A bill in this batch that looks like one already recorded (or an earlier bill in the same batch). */
+export interface BatchDuplicate {
+  index: number;
+  matchId: string;
+  label: string;
 }
 
+/**
+ * POST /api/expenses/batch — saves 2–MAX_BATCH_FILES bills at once.
+ *
+ * Body: { items, dryRun?, confirmDuplicates? }
+ *
+ * Nothing is written until every bill has passed validation AND the
+ * duplicate check. Previously a duplicate at bill k returned 409 after
+ * bills 1..k-1 were already written, so the user saw a total failure,
+ * resubmitted, and bill 1 then matched its own earlier copy — the batch
+ * could never go through again.
+ *
+ * Duplicates are a warning, not a block (two identical toll slips on one
+ * day are real): a 409 lists them, and resubmitting with
+ * confirmDuplicates:true saves them with the warning recorded in the row's
+ * "แจ้งเตือนรายการซ้ำ" column — the same rule as a single save.
+ *
+ * dryRun:true runs every check and writes nothing, so the client can find
+ * out about duplicates *before* uploading the receipt files to Drive.
+ *
+ * Fund type follows the ฿20,000/month petty-cash rule for every bill the
+ * user didn't set by hand (item.fundTypeLocked), counted across the month's
+ * existing rows and the batch itself; `fundTypes` in the response says what
+ * each bill was filed as.
+ *
+ * If a save fails part-way, the response says which rows were saved
+ * (`rows`) so the client can drop exactly those and keep the rest.
+ */
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.accessToken || !session.user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -49,92 +63,110 @@ export async function POST(req: NextRequest) {
   const team = getTeamByKey(session.team?.key);
   if (!team?.sheetId) return NextResponse.json({ error: "ยังไม่ได้ตั้งค่า Google Sheet ของทีมนี้" }, { status: 500 });
 
-  let body: { items?: BatchItem[] };
+  let body: { items?: (ExpenseInput & { fundTypeLocked?: boolean })[]; dryRun?: boolean; confirmDuplicates?: boolean };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
   }
-  if (!Array.isArray(body.items) || body.items.length < 2) {
+  const items = body.items;
+  if (!Array.isArray(items) || items.length < 2) {
     return NextResponse.json({ error: "การบันทึกแบบหลายบิลต้องมีอย่างน้อย 2 รายการ" }, { status: 400 });
   }
-  if (body.items.length > 20) {
-    return NextResponse.json({ error: "บันทึกได้ครั้งละไม่เกิน 20 บิล" }, { status: 400 });
+  if (items.length > MAX_BATCH_FILES) {
+    return NextResponse.json({ error: `บันทึกได้ครั้งละไม่เกิน ${MAX_BATCH_FILES} บิล` }, { status: 400 });
   }
 
-  for (const item of body.items) {
-    for (const field of REQUIRED_FIELDS) {
-      if (item[field] === undefined || item[field] === null || item[field] === "") {
-        return NextResponse.json({ error: "ข้อมูลไม่ครบ: " + field }, { status: 400 });
-      }
+  const fieldsList: ExpenseFields[] = [];
+  for (const [i, item] of items.entries()) {
+    const parsed = parseExpenseInput(item, team.costCenter ?? "");
+    if (!parsed.ok) return NextResponse.json({ error: `บิลที่ ${i + 1}: ${parsed.error}` }, { status: 400 });
+    if (!body.dryRun && !String(item.receiptFileLink ?? "").trim()) {
+      return NextResponse.json({ error: `บิลที่ ${i + 1}: ยังไม่มีไฟล์ใบเสร็จ` }, { status: 400 });
     }
-    const amounts = normaliseTaxAmounts(item);
-    if (![amounts.amountBeforeVat, amounts.vatAmount, amounts.grandTotal].every(Number.isFinite) || amounts.grandTotal <= 0) {
-      return NextResponse.json({ error: "จำนวนเงินไม่ถูกต้อง" }, { status: 400 });
-    }
+    fieldsList.push(parsed.fields);
   }
 
   try {
+    // Existing rows of every month this batch touches, for the duplicate check.
     const existingByMonth = new Map<string, ExpenseRow[]>();
-    const created: ExpenseRow[] = [];
+    for (const fields of fieldsList) {
+      const tabName = monthLabelForBillDate(fields.billDate);
+      if (existingByMonth.has(tabName)) continue;
+      await ensureMonthTabExists(session.accessToken, team.sheetId, tabName);
+      existingByMonth.set(tabName, await listExpenseRows(session.accessToken, team.sheetId, tabName));
+    }
+
+    const duplicates: BatchDuplicate[] = [];
+    fieldsList.forEach((fields, index) => {
+      const candidate = { supplierNameTh: fields.supplierNameTh, grandTotal: fields.grandTotal, billDate: fields.billDate };
+      const existing = findDuplicateExpense(existingByMonth.get(monthLabelForBillDate(fields.billDate)) ?? [], candidate);
+      if (existing) {
+        duplicates.push({ index, matchId: existing.id, label: `อาจซ้ำกับ ${existing.id}` });
+        return;
+      }
+      const earlierIndex = fieldsList.slice(0, index).findIndex((other) =>
+        findDuplicateExpense([{ ...(other as ExpenseRow), status: "รอตรวจ" }], candidate)
+      );
+      if (earlierIndex !== -1) {
+        duplicates.push({ index, matchId: "", label: `อาจซ้ำกับบิลที่ ${earlierIndex + 1} ในชุดเดียวกัน` });
+      }
+    });
+
+    const fundTypes = classifyBatchFundTypes(
+      [...existingByMonth.values()].flat(),
+      fieldsList.map((fields, index) => ({
+        billDate: fields.billDate,
+        grandTotal: fields.grandTotal,
+        fundType: fields.fundType,
+        locked: items[index].fundTypeLocked === true,
+      }))
+    );
+    fieldsList.forEach((fields, index) => {
+      fields.fundType = fundTypes[index];
+    });
+
+    if (duplicates.length > 0 && !body.confirmDuplicates) {
+      return NextResponse.json(
+        { error: `พบ ${duplicates.length} บิลที่อาจซ้ำ — กรุณาตรวจสอบก่อนบันทึก`, duplicates, fundTypes },
+        { status: 409 }
+      );
+    }
+    if (body.dryRun) return NextResponse.json({ ok: true, duplicates, fundTypes });
+
     const recordedAt = new Date().toISOString();
     const reviewer = session.user.name ?? session.user.email ?? "";
-
-    for (const item of body.items) {
-      const amounts = normaliseTaxAmounts(item);
-      const tabName = monthLabelForBillDate(String(item.billDate));
-      if (!existingByMonth.has(tabName)) {
-        await ensureMonthTabExists(session.accessToken, team.sheetId, tabName);
-        existingByMonth.set(tabName, await listExpenseRows(session.accessToken, team.sheetId, tabName));
-      }
-
-      const previous = existingByMonth.get(tabName) ?? [];
-      const duplicate = findDuplicateExpense(previous, {
-        supplierNameTh: String(item.supplierNameTh),
-        grandTotal: amounts.grandTotal,
-        billDate: String(item.billDate),
-      });
-      if (duplicate) {
-        return NextResponse.json({ error: "พบรายการอาจซ้ำกับ " + duplicate.id + " — กรุณาตรวจสอบก่อนส่งชุดนี้" }, { status: 409 });
-      }
-
-      const id = await generateExpenseId(session.accessToken, team.sheetId, team.key.toUpperCase());
-      const row: ExpenseRow = {
-        id,
+    const toSave = fieldsList.map((fields, index) => {
+      const row: NewExpenseRow = {
+        ...fields,
         recordedAt,
         recordedBy: reviewer,
         status: "ตรวจแล้ว",
-        fundType: item.fundType as FundType,
-        documentType: item.documentType as DocumentType,
-        documentNumber: String(item.documentNumber),
-        poNumber: item.poNumber ? String(item.poNumber) : "",
-        billDate: String(item.billDate),
-        supplierNameTh: String(item.supplierNameTh),
-        supplierNameEn: item.supplierNameEn ? String(item.supplierNameEn) : "",
-        expenseDetail: String(item.expenseDetail),
-        odooCategory: String(item.odooCategory),
-        costCenter: item.costCenter ? String(item.costCenter) : team.costCenter ?? "",
-        accName: item.accName ? String(item.accName) : "",
-        amountBeforeVat: amounts.amountBeforeVat,
-        vatAmount: amounts.vatAmount,
-        grandTotal: amounts.grandTotal,
-        receiptFileLink: String(item.receiptFileLink),
+        receiptFileLink: String(items[index].receiptFileLink),
         receiptDocLink: "",
-        duplicateWarning: "",
+        duplicateWarning: duplicates.find((d) => d.index === index)?.label ?? "",
         odooId: "",
         reviewedBy: reviewer,
         reviewedAt: recordedAt,
         note: "อนุมัติอัตโนมัติจากการส่งหลายบิล",
         repaymentStatus: "ยังไม่จ่ายคืน",
       };
-      await appendExpenseRow(session.accessToken, team.sheetId, tabName, row);
-      previous.push(row);
-      created.push(row);
-    }
+      return { tabName: monthLabelForBillDate(fields.billDate), row };
+    });
 
-    return NextResponse.json({ rows: created }, { status: 201 });
+    const rows = await saveNewExpenseRows(session.accessToken, team.sheetId, team.key.toUpperCase(), toSave);
+    return NextResponse.json({ rows }, { status: 201 });
   } catch (err) {
     console.error("POST /api/expenses/batch failed", err);
-    return NextResponse.json({ error: "บันทึกชุดเอกสารลง Google Sheet ไม่สำเร็จ" }, { status: 500 });
+    if (err instanceof PartialSaveError) {
+      return NextResponse.json(
+        {
+          error: `บันทึกได้ ${err.saved.length} จาก ${items.length} บิล ส่วนที่เหลือบันทึกไม่สำเร็จ — ลองส่งอีกครั้งเฉพาะบิลที่เหลือ`,
+          rows: err.saved,
+        },
+        { status: 500 }
+      );
+    }
+    return NextResponse.json({ error: "บันทึกชุดเอกสารลง Google Sheet ไม่สำเร็จ — ยังไม่มีบิลใดถูกบันทึก" }, { status: 500 });
   }
 }

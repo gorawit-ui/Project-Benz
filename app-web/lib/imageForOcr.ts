@@ -10,9 +10,9 @@
  *  2. Upload time and Gemini's own processing both scale with the image, so
  *     a full-resolution photo is a large part of why OCR felt slow.
  *
- * This ONLY affects the copy handed to OCR. The original file is what still
- * gets uploaded to Drive as the receipt evidence — accounting needs the
- * untouched original, so nothing here may be reused for that path.
+ * prepareImageForOcr ONLY affects the copy handed to OCR. The Drive copy is
+ * prepared separately by prepareFileForUpload below, which keeps the
+ * original whenever it fits under the upload limit.
  *
  * MAX_EDGE is generous for the job: Gemini tiles vision input at far lower
  * resolution than this, and receipts are high-contrast text, so 1600px on
@@ -46,10 +46,18 @@ export function shouldDownscaleForOcr(file: { type: string; size: number }, thre
  */
 export async function prepareImageForOcr(file: File): Promise<File> {
   if (!shouldDownscaleForOcr(file)) return file;
+  return (await reencodeAsJpeg(file, MAX_EDGE, JPEG_QUALITY)) ?? file;
+}
 
+/**
+ * Re-encodes an image as a JPEG no larger than `maxEdge` on its long side.
+ * Returns null when the browser can't do it or the result isn't smaller.
+ * Never throws.
+ */
+async function reencodeAsJpeg(file: File, maxEdge: number, quality: number): Promise<File | null> {
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     // Already small enough in pixel terms (a big file that's simply a
     // low-compression scan) — re-encoding at full size still shrinks it.
     const width = Math.round(bitmap.width * scale);
@@ -61,22 +69,66 @@ export async function prepareImageForOcr(file: File): Promise<File> {
     const context = canvas.getContext("2d");
     if (!context) {
       bitmap.close();
-      return file;
+      return null;
     }
     context.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
 
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY)
-    );
-    if (!blob || blob.size >= file.size) return file;
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (!blob || blob.size >= file.size) return null;
 
     return new File([blob], file.name.replace(/\.(png|jpe?g)$/i, "") + ".jpg", {
       type: "image/jpeg",
       lastModified: file.lastModified,
     });
   } catch {
-    // Any browser-side failure: fall back to sending the original.
-    return file;
+    return null;
   }
+}
+
+/**
+ * Largest file sent to /api/upload and the other upload routes, with room
+ * under Vercel's 4.5 MB request-body limit for the multipart envelope and
+ * the other form fields.
+ */
+export const MAX_UPLOAD_BYTES = 4_000_000;
+
+/**
+ * Message for a file that can't be brought under MAX_UPLOAD_BYTES. Only a
+ * PDF (or an image the browser couldn't shrink) gets here.
+ */
+export const FILE_TOO_LARGE_MESSAGE =
+  "ไฟล์ใหญ่เกิน 4MB ระบบส่งขึ้น Google Drive ไม่ได้ — ถ้าเป็น PDF ลองบีบอัดไฟล์ หรือถ่ายรูปใบเสร็จแทน";
+
+/**
+ * What decides whether the Drive copy of a receipt gets re-encoded — pure,
+ * so it's testable without a DOM. Files that already fit go up untouched;
+ * only an image is ever re-encoded.
+ */
+export function uploadPlanFor(file: { type: string; size: number }): "as-is" | "shrink" | "too-large" {
+  if (file.size <= MAX_UPLOAD_BYTES) return "as-is";
+  return DOWNSCALABLE_TYPES.includes(file.type) ? "shrink" : "too-large";
+}
+
+/**
+ * Returns the file to store in Drive as the receipt evidence.
+ *
+ * The original is kept whenever it fits. A phone photo is often 4-12 MB,
+ * though, and Vercel rejects any request over 4.5 MB before our route runs —
+ * so a receipt photographed on a recent phone simply could not be saved.
+ * Those photos are re-encoded at high quality (3000 px long edge, still far
+ * beyond what a receipt needs to stay legible), stepping down once if that
+ * isn't enough. A PDF can't be shrunk here, so it throws with
+ * FILE_TOO_LARGE_MESSAGE rather than failing later with an opaque 413.
+ */
+export async function prepareFileForUpload(file: File): Promise<File> {
+  const plan = uploadPlanFor(file);
+  if (plan === "as-is") return file;
+  if (plan === "shrink") {
+    for (const [edge, quality] of [[3000, 0.9], [2400, 0.85]] as const) {
+      const smaller = await reencodeAsJpeg(file, edge, quality);
+      if (smaller && smaller.size <= MAX_UPLOAD_BYTES) return smaller;
+    }
+  }
+  throw new Error(FILE_TOO_LARGE_MESSAGE);
 }

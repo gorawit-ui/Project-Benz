@@ -70,3 +70,37 @@ export async function getPettyCashUsedThisMonth(
 export function classifyFundType(usedThisMonth: number, newBillAmount: number): FundType {
   return usedThisMonth + newBillAmount <= PETTY_CASH_MONTHLY_THRESHOLD ? "เงินสดย่อย" : "เงินทดรองจ่าย";
 }
+
+/** One bill in a batch, for classifyBatchFundTypes. */
+export interface BatchFundCandidate {
+  billDate: string;
+  grandTotal: number;
+  fundType: FundType;
+  /** The user picked the fund type themselves — keep it as-is. */
+  locked: boolean;
+}
+
+/**
+ * Applies the ฿20,000/month rule across a whole batch, in order. The batch
+ * form used to send every bill as เงินสดย่อย, so a 20-bill batch could push
+ * the month far past the ceiling. Each unlocked bill is classified against
+ * what the month already holds plus the เงินสดย่อย bills before it in this
+ * same batch (locked ones included — they still use up the fund). Bills in
+ * different months are counted against their own month.
+ */
+export function classifyBatchFundTypes(existingRows: ExpenseRow[], items: BatchFundCandidate[]): FundType[] {
+  const usedByMonth = new Map<string, number>();
+  const usedFor = (billDate: string) => {
+    const key = yearMonthOf(billDate) ?? "";
+    if (!usedByMonth.has(key)) usedByMonth.set(key, sumPettyCashForMonth(existingRows, billDate));
+    return key;
+  };
+
+  return items.map((item) => {
+    const key = usedFor(item.billDate);
+    const used = usedByMonth.get(key) ?? 0;
+    const fundType = item.locked ? item.fundType : classifyFundType(used, item.grandTotal);
+    if (fundType === "เงินสดย่อย") usedByMonth.set(key, used + item.grandTotal);
+    return fundType;
+  });
+}

@@ -7,6 +7,7 @@ import type { ExtractedReceiptData } from "@/lib/ocr";
 import { findDuplicateExpense } from "@/lib/duplicateCheck";
 import { CATEGORY_OPTIONS, ACC_NAME_OPTIONS, getAccNameForCategory, matchCategoryAndAccName } from "@/lib/categoryMapping";
 import { requestOcr } from "@/lib/ocrClient";
+import { prepareFileForUpload } from "@/lib/imageForOcr";
 import ComboBox from "./ComboBox";
 import { ActionButton, SectionHeading } from "./ui";
 import BilliMascot from "./BilliMascot";
@@ -382,7 +383,8 @@ export default function ExpenseForm({
   async function uploadReceiptIfNeeded(): Promise<string> {
     if (!receiptFile) return "";
     const body = new FormData();
-    body.append("file", receiptFile);
+    // A recent phone photo can exceed Vercel's 4.5 MB request limit; see prepareFileForUpload.
+    body.append("file", await prepareFileForUpload(receiptFile));
     body.append("supplierName", form.supplierNameEn || form.supplierNameTh || "receipt");
     const res = await fetch("/api/upload", { method: "POST", body });
     if (!res.ok) {
@@ -438,7 +440,12 @@ export default function ExpenseForm({
         type: "error",
         // Mention the draft: it has always been kept on a failed submit, but
         // nothing ever told the user, so a failure still felt like data loss.
-        text: `${err instanceof Error ? err.message : "อุ๊ปส์ ส่งข้อมูลไม่สำเร็จ 😅"} — เช็คอินเทอร์เน็ตแล้วกดบันทึกอีกทีนะ ข้อมูลที่กรอกไว้ยังอยู่ครบ`,
+        // Only blame the connection when there's no specific reason — a
+        // too-large file or a validation error needs its own fix, not a retry.
+        text:
+          err instanceof Error && err.message && !(err instanceof TypeError) // TypeError = fetch never reached the server
+            ? `${err.message} — ข้อมูลที่กรอกไว้ยังอยู่ครบ`
+            : "อุ๊ปส์ ส่งข้อมูลไม่สำเร็จ 😅 — เช็คอินเทอร์เน็ตแล้วกดบันทึกอีกทีนะ ข้อมูลที่กรอกไว้ยังอยู่ครบ",
       });
     } finally {
       setSubmitting(false);
@@ -930,7 +937,7 @@ export default function ExpenseForm({
         <ActionButton
           type="submit"
           disabled={submitting || checkingDuplicate}
-          className="sticky bottom-3 z-20 w-full shadow-lg shadow-emerald-950/10 sm:static sm:shadow-none"
+          className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 w-full shadow-lg shadow-emerald-950/10 sm:static sm:shadow-none"
         >
           {submitting ? "กำลังบันทึก..." : checkingDuplicate ? "กำลังตรวจสอบรายการซ้ำ..." : "บันทึกรายการ (รอตรวจ)"}
         </ActionButton>
