@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
 import { listRowsWithStatusAcrossMonths } from "@/lib/sheets";
+import { logError } from "@/lib/log";
 
 /**
  * GET /api/expenses/needs-fix — every "ต้องแก้ไข" row across all months,
@@ -22,7 +23,7 @@ export async function GET() {
     const items = await listRowsWithStatusAcrossMonths(session.accessToken, team.sheetId, "ต้องแก้ไข");
     return NextResponse.json({ items });
   } catch (err) {
-    console.error("GET /api/expenses/needs-fix failed", err);
+    logError("GET /api/expenses/needs-fix failed", err);
     return NextResponse.json({ error: "โหลดรายการที่ต้องแก้ไขไม่สำเร็จ" }, { status: 500 });
   }
 }

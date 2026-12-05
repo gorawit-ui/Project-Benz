@@ -14,7 +14,7 @@
  * threshold; otherwise the WHOLE bill becomes เงินทดรองจ่าย. A single bill is
  * never split across the two categories.
  */
-import { ensureMonthTabExists, listExpenseRows, type ExpenseRow, type FundType } from "./sheets";
+import { listExpenseRowsIfExists, type ExpenseRow, type FundType } from "./sheets";
 import { monthLabelForBillDate } from "./month";
 
 /** Monthly เงินสดย่อย ceiling, confirmed by the product owner. */
@@ -57,8 +57,8 @@ export async function getPettyCashUsedThisMonth(
   referenceDate: string
 ): Promise<number> {
   const tabName = monthLabelForBillDate(referenceDate);
-  await ensureMonthTabExists(accessToken, sheetId, tabName);
-  const rows = await listExpenseRows(accessToken, sheetId, tabName);
+  // A month with no tab yet has used nothing — never create a tab from a read.
+  const rows = await listExpenseRowsIfExists(accessToken, sheetId, tabName);
   return sumPettyCashForMonth(rows, referenceDate);
 }
 

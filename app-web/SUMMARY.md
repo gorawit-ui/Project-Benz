@@ -361,6 +361,9 @@ async function findRowNumberById(sheets, sheetId, tabName, rowId) {
 | `thaiDate.ts` | แปลงวันที่เป็นรูปแบบไทย (พ.ศ.) สำหรับแสดงในเอกสาร |
 | `thaiBahtText.ts` | แปลงตัวเลขเป็นคำอ่านภาษาไทย (เช่น 1,250 → "หนึ่งพันสองร้อยห้าสิบบาทถ้วน") |
 | `thaiId.ts` | จัดกลุ่มเลขบัตรประชาชน 13 หลักตามรูปแบบบนบัตรจริง (1-4-5-2-1) |
+| `fileType.ts` | ตรวจชนิดไฟล์จากเนื้อไฟล์จริง (JPG/PNG/PDF) ไม่เชื่อชนิดที่เบราว์เซอร์บอก |
+| `requestBody.ts` | อ่าน JSON / form-data อย่างปลอดภัย — body ผิดรูปตอบ 400 แทน 500 |
+| `log.ts` | `logError` — log เฉพาะ message/status/code และปิดบัง key, token, เลข 13 หลัก |
 
 ### `lib/__tests__/` — Automated Tests
 
@@ -375,7 +378,9 @@ async function findRowNumberById(sheets, sheetId, tabName, rowId) {
 | `saveNewExpenseRows.test.ts` | บันทึก 2 รายการพร้อมกันกับ Sheets จำลอง: ไม่ทับกัน, ID ไม่ซ้ำ, บันทึกได้บางส่วนรายงานถูกใบ |
 | `expenseInput.test.ts` | การตรวจข้อมูลฝั่ง server ของทุกเส้นทางบันทึก |
 
-รันด้วย `npx vitest run` (ไฟล์เทสต์ทั้งหมดอยู่ใน `lib/__tests__/` และ `components/__tests__/`)
+| `qaFixes.test.ts` | Regression ของข้อบกพร่องรอบ QA ธ.ค. 2569 (ชื่อเดือนเข้ม, เวลากรุงเทพ, ปิดบัง log, เช็คซ้ำ, Slack, คำอ่านจำนวนเงิน) |
+
+รันด้วย `npx vitest run` — unit test อยู่ใน `lib/__tests__/` และ `components/__tests__/`, API integration test อยู่ใน `tests/api/` (Google Sheets จำลองในหน่วยความจำ), E2E อยู่ใน `e2e/` (`node e2e/run-all.mjs`, มือถือ + เดสก์ท็อป) · ผลทดสอบและข้อบกพร่องรอบล่าสุด: `docs/qa/`
 
 ### อื่นๆ
 

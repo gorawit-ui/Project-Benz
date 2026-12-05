@@ -137,6 +137,10 @@ export default function ReviewList() {
   }
 
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  // A failed approve/send-back is shown above the list, not instead of it:
+  // `error` is for "the list itself couldn't load" and replaced the whole
+  // page, while load() clears it — so bulk failures vanished on reload.
+  const [actionError, setActionError] = useState<string | null>(null);
 
   async function setStatus(id: string, status: "ตรวจแล้ว" | "ต้องแก้ไข") {
     // Sending a bill back without saying why leaves whoever fixes it
@@ -146,6 +150,7 @@ export default function ReviewList() {
       return;
     }
     setRowErrors((prev) => ({ ...prev, [id]: "" }));
+    setActionError(null);
     setBusyId(id);
     try {
       const ok = await updateOne(id, status);
@@ -157,7 +162,7 @@ export default function ReviewList() {
       }
       await load(selectedMonth);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
+      setActionError(err instanceof Error ? err.message : "อัปเดตสถานะไม่สำเร็จ ลองใหม่อีกครั้ง");
     } finally {
       setBusyId(null);
     }
@@ -180,19 +185,21 @@ export default function ReviewList() {
   async function bulkApprove() {
     if (selectedIds.size === 0) return;
     setBulkBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const ids = Array.from(selectedIds);
       const results = await Promise.all(ids.map((id) => updateOne(id, "ตรวจแล้ว")));
-      const failedCount = results.filter((ok) => !ok).length;
-      if (failedCount > 0) {
-        setError(`อนุมัติไม่สำเร็จ ${failedCount} จาก ${ids.length} รายการ — ลองใหม่อีกครั้งสำหรับรายการที่เหลือ`);
+      const failedIds = ids.filter((_, i) => !results[i]);
+      if (failedIds.length < ids.length) {
+        showToast(`อนุมัติเรียบร้อย ${ids.length - failedIds.length} รายการ! 🎉`);
       }
-      if (failedCount < ids.length) {
-        showToast(`อนุมัติเรียบร้อย ${ids.length - failedCount} รายการ! 🎉`);
-      }
-      setSelectedIds(new Set());
+      // Keep the failed ones selected so a retry is one tap.
+      setSelectedIds(new Set(failedIds));
       await load(selectedMonth);
+      // Set after the reload — load() resets errors, which used to wipe this message.
+      if (failedIds.length > 0) {
+        setActionError(`อนุมัติไม่สำเร็จ ${failedIds.length} จาก ${ids.length} รายการ (ยังเลือกค้างไว้) — กด "ตรวจแล้วที่เลือก" อีกครั้งเพื่อลองใหม่`);
+      }
     } finally {
       setBulkBusy(false);
     }
@@ -283,6 +290,7 @@ export default function ReviewList() {
 
   const monthSelect = months.length > 0 && (
     <select
+      aria-label="เลือกเดือน"
       value={selectedMonth}
       onChange={(e) => handleMonthChange(e.target.value)}
       className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
@@ -351,6 +359,10 @@ export default function ReviewList() {
       {toastElement}
       {viewTabs}
       {monthSelect}
+
+      {actionError && (
+        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>
+      )}
 
       {/* Bulk-approve bar — stacks (checkbox row, then a full-width button)
           below the sm breakpoint since both together don't comfortably fit

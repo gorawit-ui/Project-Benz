@@ -87,6 +87,12 @@ export default function ReportBugButton() {
 
           <form
             onSubmit={handleSubmit}
+            role="dialog"
+            aria-modal="true"
+            aria-label="แจ้งปัญหา"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") resetAndClose();
+            }}
             className="relative z-10 flex w-full max-w-md flex-col gap-4 rounded-t-2xl bg-white p-6 pb-8 shadow-xl sm:rounded-2xl sm:pb-6"
           >
             {/* drag handle, mobile bottom-sheet affordance */}
@@ -135,6 +141,8 @@ export default function ReportBugButton() {
             </div>
 
             <textarea
+              aria-label="อธิบายปัญหาที่เจอ"
+              maxLength={2000}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={'อธิบายปัญหาที่เจอ เช่น "OCR อ่านยอดเงินผิด" หรือ "กดยืนยันแล้วหน้าจอค้าง"...'}

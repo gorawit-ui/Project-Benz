@@ -139,6 +139,20 @@ const DATA_START_ROW = 7;
 // Column A..Z (26 columns).
 const LAST_COLUMN_LETTER = "Z";
 
+/**
+ * A tab name quoted for an A1 range. Sheets escapes a quote inside a quoted
+ * name by doubling it; without that, a tab whose name contains `'` made the
+ * range of every read/write unparseable.
+ */
+function quoteTab(tabName: string): string {
+  return `'${tabName.replace(/'/g, "''")}'`;
+}
+
+/** A link cell for a USER_ENTERED write: never let it start a formula. */
+function linkCell(value: string): string {
+  return /^[=+\-@]/.test(value) ? asTextCell(value) : value;
+}
+
 function columnIndexToLetter(index0: number): string {
   // 0 -> A, 25 -> Z
   return String.fromCharCode("A".charCodeAt(0) + index0);
@@ -192,8 +206,8 @@ export function rowToValues(row: ExpenseRow): (string | number)[] {
     row.amountBeforeVat,
     row.vatAmount,
     row.grandTotal,
-    row.receiptFileLink,
-    row.receiptDocLink,
+    linkCell(row.receiptFileLink),
+    linkCell(row.receiptDocLink),
     asTextCell(row.duplicateWarning),
     asTextCell(row.odooId),
     asTextCell(row.reviewedBy),
@@ -270,7 +284,7 @@ async function readAllIdCells(sheets: sheets_v4.Sheets, sheetId: string): Promis
   const idColumnLetter = columnIndexToLetter(COLUMN_INDEX.id);
   const res = await sheets.spreadsheets.values.batchGet({
     spreadsheetId: sheetId,
-    ranges: tabNames.map((tab) => `'${tab}'!${idColumnLetter}${DATA_START_ROW}:${idColumnLetter}`),
+    ranges: tabNames.map((tab) => `${quoteTab(tab)}!${idColumnLetter}${DATA_START_ROW}:${idColumnLetter}`),
   });
 
   const cells: IdCell[] = [];
@@ -300,14 +314,14 @@ async function ensureRepaymentStatusHeader(
   const letter = columnIndexToLetter(COLUMN_INDEX.repaymentStatus);
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!${letter}${HEADER_ROW}`,
+    range: `${quoteTab(tabName)}!${letter}${HEADER_ROW}`,
   });
   const current = res.data.values?.[0]?.[0];
   if (current) return;
 
   await sheets.spreadsheets.values.update({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!${letter}${HEADER_ROW}`,
+    range: `${quoteTab(tabName)}!${letter}${HEADER_ROW}`,
     valueInputOption: "USER_ENTERED",
     requestBody: { values: [[COLUMN_HEADERS[COLUMN_INDEX.repaymentStatus]]] },
   });
@@ -458,7 +472,7 @@ export async function saveNewExpenseRows(
     try {
       const res = await sheets.spreadsheets.values.append({
         spreadsheetId: sheetId,
-        range: `'${tabName}'!A${DATA_START_ROW}:${LAST_COLUMN_LETTER}`,
+        range: `${quoteTab(tabName)}!A${DATA_START_ROW}:${LAST_COLUMN_LETTER}`,
         valueInputOption: "USER_ENTERED",
         insertDataOption: "INSERT_ROWS",
         requestBody: { values: indexes.map((i) => rowToValues(saved[i])) },
@@ -485,7 +499,7 @@ export async function saveNewExpenseRows(
         const id = formatExpenseId(idPrefix, next++);
         entry.id = id;
         saved[entry.index] = { ...saved[entry.index], id };
-        data.push({ range: `'${entry.tab}'!${idLetter}${entry.row}`, values: [[id]] });
+        data.push({ range: `${quoteTab(entry.tab)}!${idLetter}${entry.row}`, values: [[id]] });
       }
       await sheets.spreadsheets.values.batchUpdate({
         spreadsheetId: sheetId,
@@ -504,6 +518,25 @@ export async function saveNewExpenseRows(
 /** A status change the row's current state doesn't allow — a 4xx, not a server fault. */
 export class StatusChangeError extends Error {}
 
+/** No row with that รหัสรายการ in that month tab — a 404, not a server fault. */
+export class RowNotFoundError extends Error {}
+
+/**
+ * Like listExpenseRows, but a month with no tab yet simply has no rows.
+ * For reads and checks that must not create tabs (GET, dry runs, petty-cash
+ * status) — creating one per request let any URL leave junk tabs behind.
+ */
+export async function listExpenseRowsIfExists(
+  accessToken: string,
+  sheetId: string,
+  tabName: string
+): Promise<ExpenseRow[]> {
+  const sheets = sheetsClient(accessToken);
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId, fields: "sheets.properties(title)" });
+  const exists = (meta.data.sheets ?? []).some((sheet) => sheet.properties?.title === tabName);
+  return exists ? listExpenseRows(accessToken, sheetId, tabName) : [];
+}
+
 /**
  * Every row with `status` across all month tabs, with the tab it lives in —
  * one batched read. Used for the "ต้องแก้ไข" list: a bill sent back last
@@ -519,7 +552,7 @@ export async function listRowsWithStatusAcrossMonths(
   if (tabNames.length === 0) return [];
   const res = await sheets.spreadsheets.values.batchGet({
     spreadsheetId: sheetId,
-    ranges: tabNames.map((tab) => `'${tab}'!A${DATA_START_ROW}:${LAST_COLUMN_LETTER}`),
+    ranges: tabNames.map((tab) => `${quoteTab(tab)}!A${DATA_START_ROW}:${LAST_COLUMN_LETTER}`),
     valueRenderOption: "UNFORMATTED_VALUE",
     dateTimeRenderOption: "SERIAL_NUMBER",
   });
@@ -571,11 +604,11 @@ export async function resubmitCorrectedRow(
 ): Promise<void> {
   const sheets = sheetsClient(accessToken);
   const rowNumber = await findRowNumberById(sheets, sheetId, tabName, rowId);
-  if (rowNumber === null) throw new StatusChangeError(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
+  if (rowNumber === null) throw new RowNotFoundError(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
 
   const current = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!A${rowNumber}:${LAST_COLUMN_LETTER}${rowNumber}`,
+    range: `${quoteTab(tabName)}!A${rowNumber}:${LAST_COLUMN_LETTER}${rowNumber}`,
     valueRenderOption: "UNFORMATTED_VALUE",
     dateTimeRenderOption: "SERIAL_NUMBER",
   });
@@ -599,11 +632,11 @@ export async function resubmitCorrectedRow(
       valueInputOption: "USER_ENTERED",
       data: [
         {
-          range: `'${tabName}'!${firstLetter}${rowNumber}:${lastLetter}${rowNumber}`,
+          range: `${quoteTab(tabName)}!${firstLetter}${rowNumber}:${lastLetter}${rowNumber}`,
           values: [values.slice(COLUMN_INDEX.fundType, COLUMN_INDEX.grandTotal + 1)],
         },
-        { range: `'${tabName}'!${statusLetter}${rowNumber}`, values: [["รอตรวจ"]] },
-        { range: `'${tabName}'!${reviewedByLetter}${rowNumber}:${noteLetter}${rowNumber}`, values: [["", "", asTextCell(`แก้ไขแล้วโดย ${editedBy}${reason}`)]] },
+        { range: `${quoteTab(tabName)}!${statusLetter}${rowNumber}`, values: [["รอตรวจ"]] },
+        { range: `${quoteTab(tabName)}!${reviewedByLetter}${rowNumber}:${noteLetter}${rowNumber}`, values: [["", "", asTextCell(`แก้ไขแล้วโดย ${editedBy}${reason}`)]] },
       ],
     },
   });
@@ -618,7 +651,7 @@ export async function listExpenseRows(
   const sheets = sheetsClient(accessToken);
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!A${DATA_START_ROW}:${LAST_COLUMN_LETTER}`,
+    range: `${quoteTab(tabName)}!A${DATA_START_ROW}:${LAST_COLUMN_LETTER}`,
     // Raw numbers and date serials, not the displayed text — see valuesToRow.
     valueRenderOption: "UNFORMATTED_VALUE",
     dateTimeRenderOption: "SERIAL_NUMBER",
@@ -643,7 +676,7 @@ async function findRowNumberById(
   const idColumnLetter = columnIndexToLetter(COLUMN_INDEX.id);
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!${idColumnLetter}${DATA_START_ROW}:${idColumnLetter}`,
+    range: `${quoteTab(tabName)}!${idColumnLetter}${DATA_START_ROW}:${idColumnLetter}`,
   });
   const ids = res.data.values ?? [];
   const offset = ids.findIndex((r) => r && r[0] === rowId);
@@ -672,11 +705,11 @@ export async function updateExpenseRowStatus(
   // read quota).
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!A${DATA_START_ROW}:${statusLetter}`,
+    range: `${quoteTab(tabName)}!A${DATA_START_ROW}:${statusLetter}`,
   });
   const offset = (res.data.values ?? []).findIndex((r) => r && r[COLUMN_INDEX.id] === rowId);
   if (offset === -1) {
-    throw new Error(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
+    throw new RowNotFoundError(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
   }
   const rowNumber = DATA_START_ROW + offset;
 
@@ -692,17 +725,17 @@ export async function updateExpenseRowStatus(
 
   const data: sheets_v4.Schema$ValueRange[] = [
     {
-      range: `'${tabName}'!${statusLetter}${rowNumber}`,
+      range: `${quoteTab(tabName)}!${statusLetter}${rowNumber}`,
       values: [[status]],
     },
     {
-      range: `'${tabName}'!${reviewedByLetter}${rowNumber}:${reviewedAtLetter}${rowNumber}`,
+      range: `${quoteTab(tabName)}!${reviewedByLetter}${rowNumber}:${reviewedAtLetter}${rowNumber}`,
       values: [[asTextCell(reviewer?.reviewedBy ?? ""), new Date().toISOString()]],
     },
   ];
   if (reviewer?.note) {
     data.push({
-      range: `'${tabName}'!${noteLetter}${rowNumber}`,
+      range: `${quoteTab(tabName)}!${noteLetter}${rowNumber}`,
       values: [[asTextCell(reviewer.note)]],
     });
   }
@@ -732,13 +765,13 @@ export async function updateExpenseRowReceiptDocLink(
   const sheets = sheetsClient(accessToken);
   const rowNumber = await findRowNumberById(sheets, sheetId, tabName, rowId);
   if (rowNumber === null) {
-    throw new Error(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
+    throw new RowNotFoundError(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
   }
 
   const linkLetter = columnIndexToLetter(COLUMN_INDEX.receiptDocLink);
   await sheets.spreadsheets.values.update({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!${linkLetter}${rowNumber}`,
+    range: `${quoteTab(tabName)}!${linkLetter}${rowNumber}`,
     valueInputOption: "USER_ENTERED",
     requestBody: { values: [[link]] },
   });
@@ -759,7 +792,7 @@ export async function updateExpenseRowRepaymentStatus(
   const sheets = sheetsClient(accessToken);
   const rowNumber = await findRowNumberById(sheets, sheetId, tabName, rowId);
   if (rowNumber === null) {
-    throw new Error(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
+    throw new RowNotFoundError(`ไม่พบรายการที่รหัส "${rowId}" ในชีท`);
   }
 
   await ensureRepaymentStatusHeader(sheets, sheetId, tabName);
@@ -767,7 +800,7 @@ export async function updateExpenseRowRepaymentStatus(
   const letter = columnIndexToLetter(COLUMN_INDEX.repaymentStatus);
   await sheets.spreadsheets.values.update({
     spreadsheetId: sheetId,
-    range: `'${tabName}'!${letter}${rowNumber}`,
+    range: `${quoteTab(tabName)}!${letter}${rowNumber}`,
     valueInputOption: "USER_ENTERED",
     requestBody: { values: [[repaymentStatus]] },
   });
@@ -813,7 +846,7 @@ async function ensureDriveFolderRegistryTab(sheets: sheets_v4.Sheets, sheetId: s
   });
   await sheets.spreadsheets.values.update({
     spreadsheetId: sheetId,
-    range: `'${DRIVE_FOLDER_REGISTRY_TAB}'!A1:B1`,
+    range: `${quoteTab(DRIVE_FOLDER_REGISTRY_TAB)}!A1:B1`,
     valueInputOption: "RAW",
     requestBody: { values: [["folderKey", "driveFolderId"]] },
   });
@@ -830,7 +863,7 @@ export async function getDriveFolderId(
 
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: sheetId,
-    range: `'${DRIVE_FOLDER_REGISTRY_TAB}'!A2:B`,
+    range: `${quoteTab(DRIVE_FOLDER_REGISTRY_TAB)}!A2:B`,
   });
   const rows = res.data.values ?? [];
   const match = rows.find((r) => r && r[0] === folderKey);
@@ -849,7 +882,7 @@ export async function setDriveFolderId(
 
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId,
-    range: `'${DRIVE_FOLDER_REGISTRY_TAB}'!A:B`,
+    range: `${quoteTab(DRIVE_FOLDER_REGISTRY_TAB)}!A:B`,
     valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: { values: [[folderKey, folderId]] },

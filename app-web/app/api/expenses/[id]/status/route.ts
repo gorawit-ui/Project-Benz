@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
-import { StatusChangeError, updateExpenseRowStatus, type ExpenseStatus } from "@/lib/sheets";
+import { RowNotFoundError, StatusChangeError, updateExpenseRowStatus, type ExpenseStatus } from "@/lib/sheets";
 import { isMonthTabName } from "@/lib/month";
+import { logError } from "@/lib/log";
+import { readJsonObject } from "@/lib/requestBody";
 
 const VALID_STATUSES: ExpenseStatus[] = ["รอตรวจ", "ตรวจแล้ว", "นับเข้าระบบ", "ต้องแก้ไข", "ยกเลิก"];
 
@@ -23,12 +25,9 @@ export async function POST(
 
   const { id } = await params;
 
-  let body: { status?: string; note?: string; monthTab?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJsonObject<{ status?: string; note?: string; monthTab?: string }>(req);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
   const status = body.status as ExpenseStatus | undefined;
   if (!status || !VALID_STATUSES.includes(status)) {
@@ -61,7 +60,10 @@ export async function POST(
     if (err instanceof StatusChangeError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
-    console.error(`POST /api/expenses/${id}/status failed`, err);
+    if (err instanceof RowNotFoundError) {
+      return NextResponse.json({ error: err.message }, { status: 404 });
+    }
+    logError(`POST /api/expenses/${id}/status failed`, err);
     return NextResponse.json({ error: "อัปเดตสถานะไม่สำเร็จ" }, { status: 500 });
   }
 }

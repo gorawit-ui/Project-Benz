@@ -437,8 +437,9 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       </div>
 
       <div>
-        <label className={labelClass}>จำนวนเงิน</label>
+        <label className={labelClass} htmlFor="rd-amount">จำนวนเงิน</label>
         <input
+          id="rd-amount"
           type="number"
           step="0.01"
           min="0.01"
@@ -573,8 +574,8 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       </div>
 
       <div>
-        <label className={labelClass}>ผูกกับบิลเงินสด (ถ้ามี)</label>
-        <select className={inputClass} value={expenseRowId} onChange={(e) => setExpenseRowId(e.target.value)}>
+        <label className={labelClass} htmlFor="rd-link-bill">ผูกกับบิลเงินสด (ถ้ามี)</label>
+        <select id="rd-link-bill" className={inputClass} value={expenseRowId} onChange={(e) => setExpenseRowId(e.target.value)}>
           <option value="">ไม่ผูกกับรายการใด</option>
           {pendingRows.map(({ row }) => (
             <option key={row.id} value={row.id}>

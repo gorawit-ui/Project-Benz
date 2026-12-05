@@ -55,7 +55,7 @@ describe("POST /api/expenses/[id]/status — guards", () => {
     expect(await res.json()).toEqual({ error: "invalid JSON body" });
   });
 
-  it.fails("returns 400 for a JSON `null` body [BUG-08]", async () => {
+  it("returns 400 for a JSON `null` body [BUG-08]", async () => {
     expect((await status("GM00001", "null")).status).toBe(400);
   });
 
@@ -135,7 +135,7 @@ describe("POST /api/expenses/[id]/status — updates", () => {
   // plain Error (not StatusChangeError), so the route reports a generic 500
   // "อัปเดตสถานะไม่สำเร็จ" — unlike PATCH /api/expenses/[id], which maps the
   // same situation to 409 with "ไม่พบรายการ…".
-  it.fails("reports a row that doesn't exist as a 4xx naming the missing id [BUG-03]", async () => {
+  it("reports a row that doesn't exist as a 4xx naming the missing id [BUG-03]", async () => {
     const res = await status("GM09999", { status: "ตรวจแล้ว", monthTab: DEC });
     expect(res.status).toBeLessThan(500);
     expect((await res.json()).error).toContain("GM09999");
@@ -165,7 +165,7 @@ describe("POST /api/expenses/[id]/repayment-status", () => {
     expect(await res.json()).toEqual({ error: "invalid JSON body" });
   });
 
-  it.fails("returns 400 for a JSON `null` body [BUG-08]", async () => {
+  it("returns 400 for a JSON `null` body [BUG-08]", async () => {
     expect((await repay("GM00002", "null")).status).toBe(400);
   });
 
@@ -200,12 +200,11 @@ describe("POST /api/expenses/[id]/repayment-status", () => {
 
   it("does not write anything for an unknown row id", async () => {
     const res = await repay("GM09999", { repaymentStatus: "จ่ายคืนแล้ว", monthTab: DEC });
-    expect(res.status).toBe(500);
-    expect((await res.json()).error).toBe("อัปเดตสถานะจ่ายคืนไม่สำเร็จ");
+    expect(res.status).toBe(404);
     expect(fake.writeCalls()).toHaveLength(0);
   });
 
-  it.fails("reports a row that doesn't exist as a 4xx [BUG-03]", async () => {
+  it("reports a row that doesn't exist as a 4xx [BUG-03]", async () => {
     const res = await repay("GM09999", { repaymentStatus: "จ่ายคืนแล้ว", monthTab: DEC });
     expect(res.status).toBeLessThan(500);
   });
@@ -213,7 +212,7 @@ describe("POST /api/expenses/[id]/repayment-status", () => {
   // The status route validates monthTab with isMonthTabName; this one only
   // checks it's a non-empty string, so any tab name (template, _PayeeTemplates,
   // a typo) goes straight to the Sheets API and comes back as a 500.
-  it.fails("rejects a non-month monthTab with 400 like the status route does [BUG-06]", async () => {
+  it("rejects a non-month monthTab with 400 like the status route does [BUG-06]", async () => {
     const res = await repay("GM00002", { repaymentStatus: "จ่ายคืนแล้ว", monthTab: "Expense Tracking" });
     expect(res.status).toBe(400);
   });

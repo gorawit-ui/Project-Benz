@@ -5,16 +5,20 @@ import { getTeamByKey } from "@/lib/teams";
 import {
   ensureMonthTabExists,
   listExpenseRows,
+  listExpenseRowsIfExists,
   PartialSaveError,
   saveNewExpenseRows,
   type ExpenseRow,
   type NewExpenseRow,
 } from "@/lib/sheets";
 import { findDuplicateExpense } from "@/lib/duplicateCheck";
+import { isDriveFileLink } from "@/lib/sheetValues";
 import { parseExpenseInput, type ExpenseFields, type ExpenseInput } from "@/lib/expenseInput";
 import { MAX_BATCH_FILES } from "@/lib/batchFileLimit";
 import { monthLabelForBillDate } from "@/lib/month";
 import { classifyBatchFundTypes } from "@/lib/pettyCash";
+import { logError } from "@/lib/log";
+import { readJsonObject } from "@/lib/requestBody";
 
 /**
  * Saving runs several sequential Sheets round-trips (an id scan, one append
@@ -63,12 +67,9 @@ export async function POST(req: NextRequest) {
   const team = getTeamByKey(session.team?.key);
   if (!team?.sheetId) return NextResponse.json({ error: "ยังไม่ได้ตั้งค่า Google Sheet ของทีมนี้" }, { status: 500 });
 
-  let body: { items?: (ExpenseInput & { fundTypeLocked?: boolean })[]; dryRun?: boolean; confirmDuplicates?: boolean };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJsonObject<{ items?: (ExpenseInput & { fundTypeLocked?: boolean })[]; dryRun?: boolean; confirmDuplicates?: boolean }>(req);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const items = body.items;
   if (!Array.isArray(items) || items.length < 2) {
     return NextResponse.json({ error: "การบันทึกแบบหลายบิลต้องมีอย่างน้อย 2 รายการ" }, { status: 400 });
@@ -79,6 +80,13 @@ export async function POST(req: NextRequest) {
 
   const fieldsList: ExpenseFields[] = [];
   for (const [i, item] of items.entries()) {
+    if (!item || typeof item !== "object") {
+      return NextResponse.json({ error: `บิลที่ ${i + 1}: ข้อมูลไม่ถูกต้อง` }, { status: 400 });
+    }
+    const link = String(item.receiptFileLink ?? "").trim();
+    if (link && !isDriveFileLink(link)) {
+      return NextResponse.json({ error: `บิลที่ ${i + 1}: ลิงก์ใบเสร็จไม่ถูกต้อง` }, { status: 400 });
+    }
     const parsed = parseExpenseInput(item, team.costCenter ?? "");
     if (!parsed.ok) return NextResponse.json({ error: `บิลที่ ${i + 1}: ${parsed.error}` }, { status: 400 });
     if (!body.dryRun && !String(item.receiptFileLink ?? "").trim()) {
@@ -93,8 +101,13 @@ export async function POST(req: NextRequest) {
     for (const fields of fieldsList) {
       const tabName = monthLabelForBillDate(fields.billDate);
       if (existingByMonth.has(tabName)) continue;
-      await ensureMonthTabExists(session.accessToken, team.sheetId, tabName);
-      existingByMonth.set(tabName, await listExpenseRows(session.accessToken, team.sheetId, tabName));
+      // A dry run promises to write nothing, so it must not create month tabs either.
+      if (body.dryRun) {
+        existingByMonth.set(tabName, await listExpenseRowsIfExists(session.accessToken, team.sheetId, tabName));
+      } else {
+        await ensureMonthTabExists(session.accessToken, team.sheetId, tabName);
+        existingByMonth.set(tabName, await listExpenseRows(session.accessToken, team.sheetId, tabName));
+      }
     }
 
     const duplicates: BatchDuplicate[] = [];
@@ -157,7 +170,7 @@ export async function POST(req: NextRequest) {
     const rows = await saveNewExpenseRows(session.accessToken, team.sheetId, team.key.toUpperCase(), toSave);
     return NextResponse.json({ rows }, { status: 201 });
   } catch (err) {
-    console.error("POST /api/expenses/batch failed", err);
+    logError("POST /api/expenses/batch failed", err);
     if (err instanceof PartialSaveError) {
       return NextResponse.json(
         {

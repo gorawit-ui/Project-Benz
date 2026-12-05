@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
-import { ensureMonthTabExists, listExpenseRows, saveNewExpenseRows, type NewExpenseRow } from "@/lib/sheets";
+import { ensureMonthTabExists, listExpenseRowsIfExists, saveNewExpenseRows, type NewExpenseRow } from "@/lib/sheets";
+import { isDriveFileLink, normalizeBillDate } from "@/lib/sheetValues";
 import { isMonthTabName, monthLabelForBillDate } from "@/lib/month";
 import { parseExpenseInput, type ExpenseInput } from "@/lib/expenseInput";
+import { logError } from "@/lib/log";
+import { readJsonObject } from "@/lib/requestBody";
 
 /** One save is several sequential Sheets round-trips; don't let the 10s default cut it off. */
 export const maxDuration = 60;
@@ -32,18 +35,19 @@ export async function GET(req: NextRequest) {
   const tabName =
     monthParam && monthParam.trim()
       ? monthParam.trim()
-      : monthLabelForBillDate(billDateParam?.trim() || undefined);
+      : monthLabelForBillDate(normalizeBillDate(billDateParam?.trim()) ?? undefined);
   // A read must never create a junk tab from an arbitrary ?month= value.
   if (!isMonthTabName(tabName)) {
     return NextResponse.json({ error: "invalid month" }, { status: 400 });
   }
 
   try {
-    await ensureMonthTabExists(session.accessToken, team.sheetId, tabName);
-    const rows = await listExpenseRows(session.accessToken, team.sheetId, tabName);
+    // Read only — a month with no tab yet just has no rows. Creating the tab
+    // here let any URL add tabs to the team's sheet.
+    const rows = await listExpenseRowsIfExists(session.accessToken, team.sheetId, tabName);
     return NextResponse.json({ rows, month: tabName });
   } catch (err) {
-    console.error("GET /api/expenses failed", err);
+    logError("GET /api/expenses failed", err);
     return NextResponse.json({ error: "อ่านข้อมูลจาก Google Sheet ไม่สำเร็จ" }, { status: 500 });
   }
 }
@@ -59,13 +63,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "ยังไม่ได้ตั้งค่า Google Sheet ของทีมนี้" }, { status: 500 });
   }
 
-  let body: ExpenseInput;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJsonObject<ExpenseInput>(req);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
+  const link = String(body.receiptFileLink ?? "").trim();
+  if (link && !isDriveFileLink(link)) {
+    return NextResponse.json({ error: "ลิงก์ใบเสร็จไม่ถูกต้อง" }, { status: 400 });
+  }
   const parsed = parseExpenseInput(body, team.costCenter ?? "");
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
@@ -98,7 +103,7 @@ export async function POST(req: NextRequest) {
     ]);
     return NextResponse.json({ row: saved }, { status: 201 });
   } catch (err) {
-    console.error("POST /api/expenses failed", err);
+    logError("POST /api/expenses failed", err);
     return NextResponse.json({ error: "บันทึกรายการลง Google Sheet ไม่สำเร็จ" }, { status: 500 });
   }
 }

@@ -45,11 +45,11 @@ describe("POST /api/expenses/batch — auth & shape", () => {
     expect(await res.json()).toEqual({ error: "invalid JSON body" });
   });
 
-  it.fails("returns 400 for a JSON `null` body [BUG-08]", async () => {
+  it("returns 400 for a JSON `null` body [BUG-08]", async () => {
     expect((await post("null")).status).toBe(400);
   });
 
-  it.fails("returns 400 when an item is null [BUG-08]", async () => {
+  it("returns 400 when an item is null [BUG-08]", async () => {
     expect((await post({ items: [null, item("B")] })).status).toBe(400);
   });
 
@@ -145,10 +145,11 @@ describe("POST /api/expenses/batch — happy path", () => {
     expect(fake.calls("values.append")).toHaveLength(2);
   });
 
-  it.fails("stores client-supplied receipt links as text, never as formulas [BUG-07]", async () => {
+  it("stores client-supplied receipt links as text, never as formulas [BUG-07]", async () => {
     const res = await post({ items: [item("A", { receiptFileLink: "=HYPERLINK(\"https://x\")" }), item("B")] });
-    expect(res.status).toBe(201);
-    expect(fake.isFormula(DEC, "S7")).toBe(false);
+    // Rejected outright: only a Drive link the app itself produced is accepted.
+    expect(res.status).toBe(400);
+    expect(fake.writeCalls()).toHaveLength(0);
   });
 
   it("dryRun runs the checks and writes no rows", async () => {
@@ -165,7 +166,7 @@ describe("POST /api/expenses/batch — happy path", () => {
   // The route comment promises "dryRun:true runs every check and writes
   // nothing", but the duplicate check calls ensureMonthTabExists, which
   // duplicates the template into a new month tab (a structural write).
-  it.fails("dryRun does not create month tabs for months not yet in the sheet [BUG-05]", async () => {
+  it("dryRun does not create month tabs for months not yet in the sheet [BUG-05]", async () => {
     const res = await post({ dryRun: true, items: [item("A", { billDate: "2026-10-03" }), item("B", { billDate: "2026-10-04" })] });
     expect(res.status).toBe(200);
     expect(fake.hasTab("2569-10 ตุลาคม")).toBe(false);

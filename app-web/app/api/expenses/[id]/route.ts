@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
-import { resubmitCorrectedRow, StatusChangeError } from "@/lib/sheets";
+import { resubmitCorrectedRow, RowNotFoundError, StatusChangeError } from "@/lib/sheets";
 import { isMonthTabName, monthLabelForBillDate } from "@/lib/month";
 import { parseExpenseInput, type ExpenseInput } from "@/lib/expenseInput";
+import { logError } from "@/lib/log";
+import { readJsonObject } from "@/lib/requestBody";
 
 export const maxDuration = 60;
 
@@ -28,12 +30,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const { id } = await params;
-  let body: { monthTab?: string; fields?: ExpenseInput };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJsonObject<{ monthTab?: string; fields?: ExpenseInput }>(req);
+  if (!read.ok) return read.response;
+  const body = read.body;
   if (!body.monthTab || !isMonthTabName(body.monthTab) || !body.fields) {
     return NextResponse.json({ error: "missing monthTab or fields" }, { status: 400 });
   }
@@ -61,7 +60,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof StatusChangeError) return NextResponse.json({ error: err.message }, { status: 409 });
-    console.error(`PATCH /api/expenses/${id} failed`, err);
+    if (err instanceof RowNotFoundError) return NextResponse.json({ error: err.message }, { status: 404 });
+    logError(`PATCH /api/expenses/${id} failed`, err);
     return NextResponse.json({ error: "บันทึกการแก้ไขไม่สำเร็จ" }, { status: 500 });
   }
 }

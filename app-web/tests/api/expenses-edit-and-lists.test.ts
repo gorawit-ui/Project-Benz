@@ -75,7 +75,7 @@ describe("PATCH /api/expenses/[id] — guards", () => {
     expect(await res.json()).toEqual({ error: "invalid JSON body" });
   });
 
-  it.fails("returns 400 for a JSON `null` body [BUG-08]", async () => {
+  it("returns 400 for a JSON `null` body [BUG-08]", async () => {
     expect((await patch("GM00010", "null")).status).toBe(400);
   });
 
@@ -116,9 +116,9 @@ describe("PATCH /api/expenses/[id] — guards", () => {
     expect(fake.writeCalls()).toHaveLength(0);
   });
 
-  it("returns 409 naming the id when the row is not in that month tab", async () => {
+  it("returns 404 naming the id when the row is not in that month tab", async () => {
     const res = await patch("GM00005", { monthTab: DEC, fields: validExpense() });
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(404);
     expect((await res.json()).error).toBe('ไม่พบรายการที่รหัส "GM00005" ในชีท');
   });
 });
@@ -267,7 +267,7 @@ describe("GET /api/expenses/petty-cash-status", () => {
 
   // Same root cause as BUG-01: billDate isn't normalised, so a Buddhist-era
   // date reads (and creates) a "3112-12" tab and reports ฿0 used.
-  it.fails("treats a Buddhist-era billDate (2569-12-25) as December 2026 [BUG-01]", async () => {
+  it("treats a Buddhist-era billDate (2569-12-25) as December 2026 [BUG-01]", async () => {
     const res = await pettyCash(getRequest("/api/expenses/petty-cash-status?billDate=2569-12-25"));
     expect(fake.hasTab("3112-12 ธันวาคม")).toBe(false);
     expect((await res.json()).usedThisMonth).toBe(1500.5);

@@ -68,7 +68,7 @@ describe("payee-templates — guards", () => {
     expect(await res.json()).toEqual({ error: "missing payeeName" });
   });
 
-  it.fails("POST with a non-multipart body → JSON 400 [BUG-02]", async () => {
+  it("POST with a non-multipart body → JSON 400 [BUG-02]", async () => {
     const res = await POST(new NextRequest(`${BASE}/api/payee-templates`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } }));
     expect(res!.status).toBe(400);
   });
@@ -131,6 +131,26 @@ describe("payee-templates — CRUD", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(fake.rawRows(TAB).map((r) => r[0])).toEqual(["payeeName", "A", "", "C"]);
+  });
+
+  it("DELETE re-reads the row first, so a delete that shifts rows mid-request can't remove the wrong payee [D-13]", async () => {
+    fake.resetSpreadsheet({
+      rawTabs: { [TAB]: [HEADERS, ["A", "1", "", "", "t", "u"], ["B", "2", "", "", "t", "u"], ["C", "3", "", "", "t", "u"]] },
+    });
+    // Simulate another user deleting "A" between our list read and our write:
+    // the first single-cell check of row 4 (where C was) now finds a different name.
+    const realGet = fake.fakeSheets.spreadsheets.values.get;
+    let shifted = false;
+    vi.spyOn(fake.fakeSheets.spreadsheets.values, "get").mockImplementation(async (args) => {
+      if (!shifted && /!A4$/.test(String(args.range))) {
+        shifted = true;
+        await del("A");
+      }
+      return realGet(args);
+    });
+    const res = await del("C");
+    expect(res.status).toBe(200);
+    expect(names()).toEqual(["B"]);
   });
 
   it("DELETE of an unknown payee is a no-op 200", async () => {

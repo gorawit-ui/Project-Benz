@@ -66,8 +66,19 @@ export function formRequest(path: string, fields: Record<string, string | File>,
   return new NextRequest(BASE + path, { method, body: fd });
 }
 
+/**
+ * A small file of the given type. Routes check a file's real type from its
+ * first bytes (lib/fileType.ts), so JPEG/PNG/PDF fixtures start with that
+ * format's signature; any other type is just the text content.
+ */
 export function fileOf(name: string, type: string, content = "fake-bytes"): File {
-  return new File([new TextEncoder().encode(content)], name, { type });
+  const signature: Record<string, number[]> = {
+    "image/jpeg": [0xff, 0xd8, 0xff, 0xe0],
+    "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    "application/pdf": [...new TextEncoder().encode("%PDF-1.7\n")],
+  };
+  const head = signature[type] ?? [];
+  return new File([new Uint8Array([...head, ...new TextEncoder().encode(content)])], name, { type });
 }
 
 /** Route-handler context for dynamic segments (Next 15+: params is a Promise). */

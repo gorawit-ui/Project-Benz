@@ -69,6 +69,22 @@ function text(value: unknown): string {
   return value === undefined || value === null ? "" : String(value).trim();
 }
 
+/** Longest free text accepted per field — a sheet cell, not a document. */
+export const MAX_TEXT_LENGTH = 500;
+/** Highest amount one bill can carry (petty cash/advances are small; this catches typos like an extra 000). */
+export const MAX_AMOUNT = 10_000_000;
+
+/**
+ * A money value as a plain decimal number with at most 2 decimals, or NaN.
+ * `Number()` alone accepted "0x10" (16), "1e308", and "" (0).
+ */
+function money(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? Math.round(value * 100) / 100 : NaN;
+  const raw = text(value).replace(/,/g, "");
+  if (!/^-?\d+(\.\d{1,2})?$/.test(raw)) return NaN;
+  return Number(raw);
+}
+
 /**
  * Returns the validated fields, or a Thai error message naming what's wrong.
  * `defaultCostCenter` fills an empty cost center (the team's own).
@@ -89,12 +105,29 @@ export function parseExpenseInput(
   const billDate = normalizeBillDate(text(input.billDate));
   if (!billDate) return { ok: false, error: "วันที่ในบิลไม่ถูกต้อง" };
 
-  const grandTotal = Number(input.grandTotal);
+  const grandTotal = money(input.grandTotal);
   const hasVat = input.hasVat !== false;
-  const amountBeforeVat = hasVat ? Number(input.amountBeforeVat) : grandTotal;
-  const vatAmount = hasVat ? Number(input.vatAmount) : 0;
+  const amountBeforeVat = hasVat ? money(input.amountBeforeVat) : grandTotal;
+  const vatAmount = hasVat ? money(input.vatAmount) : 0;
   if (![amountBeforeVat, vatAmount, grandTotal].every(Number.isFinite) || grandTotal <= 0) {
     return { ok: false, error: "จำนวนเงินไม่ถูกต้อง" };
+  }
+  if (amountBeforeVat < 0 || vatAmount < 0) {
+    return { ok: false, error: "จำนวนเงินก่อน VAT และ VAT ต้องไม่ติดลบ" };
+  }
+  if (grandTotal > MAX_AMOUNT) {
+    return { ok: false, error: "ยอดรวมสูงเกินกว่าที่ระบบรับได้ — ตรวจจำนวนศูนย์อีกครั้ง" };
+  }
+  // Before VAT + VAT must make the total (1 baht slack for rounding on the
+  // printed bill). Batch saves are auto-approved, so nothing else would
+  // catch -900 + 1,000 = 100.
+  if (Math.abs(amountBeforeVat + vatAmount - grandTotal) > 1) {
+    return { ok: false, error: "ยอดก่อน VAT + VAT ไม่เท่ากับยอดรวม" };
+  }
+  for (const field of ["documentNumber", "poNumber", "supplierNameTh", "supplierNameEn", "expenseDetail", "odooCategory", "costCenter", "accName"] as const) {
+    if (text(input[field]).length > MAX_TEXT_LENGTH) {
+      return { ok: false, error: `ข้อความยาวเกินไป (สูงสุด ${MAX_TEXT_LENGTH} ตัวอักษร)` };
+    }
   }
 
   return {

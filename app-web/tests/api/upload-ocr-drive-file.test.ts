@@ -69,7 +69,7 @@ describe("POST /api/upload", () => {
 
   // req.formData() is outside any try/catch: a non-multipart body makes the
   // handler throw, so Next answers with a bare 500 instead of a JSON 400.
-  it.fails("returns a JSON 400 for a non-multipart body [BUG-02]", async () => {
+  it("returns a JSON 400 for a non-multipart body [BUG-02]", async () => {
     const res = await upload(textBody("/api/upload"));
     expect(res.status).toBe(400);
   });
@@ -77,9 +77,15 @@ describe("POST /api/upload", () => {
   // The route documents "accepts a receipt image/PDF" and /api/ocr enforces
   // JPEG/PNG/PDF, but /api/upload uploads any type (HTML, executables, …) to
   // the team's Drive folder.
-  it.fails("rejects a file that is not an image/PDF [BUG-09]", async () => {
+  it("rejects a PNG-named file whose bytes are HTML (type taken from content, not the claimed MIME)", async () => {
+    const res = await upload(formRequest("/api/upload", { file: new File(["<html><script>x</script>"], "r.png", { type: "image/png" }) }));
+    expect(res.status).toBe(415);
+    expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a file that is not an image/PDF [BUG-09]", async () => {
     const res = await upload(formRequest("/api/upload", { file: fileOf("page.html", "text/html", "<script>") }));
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(415);
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
@@ -92,15 +98,17 @@ describe("POST /api/upload", () => {
     const [token, sheetId, root, folder, file, filename] = uploadMock.mock.calls[0];
     expect([token, sheetId, root, folder]).toEqual(["token-gm", "sheet-gm", "drive-root-gm", formatThaiMonthLabel(new Date())]);
     expect(file.mimeType).toBe("image/jpeg");
-    expect(file.buffer.toString()).toBe("abc");
+    expect(file.buffer.toString().endsWith("abc")).toBe(true);
     expect(filename).toMatch(/^ร้าน_A__B_-\d+\.jpg$/);
   });
 
   it("falls back to the file's own name and picks the extension from the MIME type", async () => {
     await upload(formRequest("/api/upload", { file: fileOf("scan.pdf", "application/pdf") }));
     expect(uploadMock.mock.calls[0][5]).toMatch(/^scan\.pdf-\d+\.pdf$/);
-    await upload(formRequest("/api/upload", { file: fileOf("x.heic", "image/heic") }));
-    expect(uploadMock.mock.calls[1][5]).toMatch(/^x\.heic-\d+$/);
+    // A type the bytes don't prove to be JPEG/PNG/PDF never reaches Drive.
+    const heic = await upload(formRequest("/api/upload", { file: fileOf("x.heic", "image/heic") }));
+    expect(heic.status).toBe(415);
+    expect(uploadMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns 500 with a Thai message when the Drive upload fails", async () => {
@@ -131,7 +139,7 @@ describe("POST /api/ocr", () => {
     expect(ocrMock).not.toHaveBeenCalled();
   });
 
-  it.fails("returns a JSON 400 for a non-multipart body [BUG-02]", async () => {
+  it("returns a JSON 400 for a non-multipart body [BUG-02]", async () => {
     const res = await ocr(textBody("/api/ocr"));
     expect(res.status).toBe(400);
   });
@@ -142,7 +150,7 @@ describe("POST /api/ocr", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { supplierNameTh: "ร้าน A", grandTotal: 107 } });
     expect(ocrMock.mock.calls[0][1]).toBe("image/png");
-    expect(ocrMock.mock.calls[0][0].toString()).toBe("img");
+    expect(ocrMock.mock.calls[0][0].toString().endsWith("img")).toBe(true);
   });
 
   it("surfaces an OCR failure as 200 with the failure object (never blocks manual entry)", async () => {
@@ -163,6 +171,28 @@ describe("POST /api/ocr", () => {
 
 describe("GET /api/drive-file/[fileId]", () => {
   const get = (fileId: string) => driveFile(new NextRequest(`${BASE}/api/drive-file/${fileId}`), params({ fileId }));
+
+  it("refuses to serve a non-receipt type (stored HTML/SVG would run as the app) [SEC-003]", async () => {
+    downloadMock.mockResolvedValue({ buffer: Buffer.from("<script>alert(1)</script>"), mimeType: "text/html" } as never);
+    const res = await get("abc123");
+    expect(res.status).toBe(415);
+    downloadMock.mockResolvedValue({ buffer: Buffer.from("<svg onload=alert(1)>"), mimeType: "image/svg+xml" } as never);
+    expect((await get("abc123")).status).toBe(415);
+  });
+
+  it("serves images with nosniff and a sandbox CSP [SEC-003]", async () => {
+    downloadMock.mockResolvedValue({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]), mimeType: "image/png" } as never);
+    const res = await get("abc123");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+  });
+
+  it("refuses a signed-in user who is no longer on any team [SEC-005]", async () => {
+    signInNoTeam();
+    expect((await get("abc123")).status).toBe(403);
+    expect(downloadMock).not.toHaveBeenCalled();
+  });
 
   it("returns 401 when not signed in, without touching Drive", async () => {
     signOut();

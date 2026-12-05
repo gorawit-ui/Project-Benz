@@ -17,7 +17,7 @@ vi.mock("@/lib/receiptDoc", () => ({ generateReceiptDoc: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import * as fake from "./helpers/fakeGoogle";
-import { BASE, DEC, fileOf, formRequest, muteConsole, signInGm, signInNoTeam, signOut, USER } from "./helpers/http";
+import { BASE, DEC, fileOf, formRequest, muteConsole, signInGm, signInNoTeam, signOut, USER, signInUnconfiguredTeam } from "./helpers/http";
 import { POST as reportBug } from "@/app/api/report-bug/route";
 import { POST as receiptDoc } from "@/app/api/receipt-doc/route";
 import { copyCashBillEvidenceBundle, downloadDriveFile, uploadReceiptFile } from "@/lib/drive";
@@ -100,13 +100,18 @@ describe("POST /api/report-bug", () => {
   });
 
   it("ignores an empty screenshot field", async () => {
-    const res = await bug({ message: "พัง", screenshot: fileOf("empty.png", "image/png", "") });
+    const res = await bug({ message: "พัง", screenshot: new File([], "empty.png", { type: "image/png" }) });
     expect(res.status).toBe(200);
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
-  it("needs a team Drive folder only when a screenshot is attached", async () => {
+  it("refuses a signed-in user who is no longer on any team (SEC-005)", async () => {
     signInNoTeam();
+    expect((await bug({ message: "พัง" })).status).toBe(403);
+  });
+
+  it("needs a team Drive folder only when a screenshot is attached", async () => {
+    signInUnconfiguredTeam();
     expect((await bug({ message: "พัง" })).status).toBe(200);
     const res = await bug({ message: "พัง", screenshot: fileOf("s.jpg", "image/jpeg") });
     expect(res.status).toBe(500);
@@ -120,7 +125,7 @@ describe("POST /api/report-bug", () => {
     expect((await res.json()).error).toBe("ส่งแจ้งปัญหาไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
   });
 
-  it.fails("returns a JSON 400 for a non-multipart body [BUG-02]", async () => {
+  it("returns a JSON 400 for a non-multipart body [BUG-02]", async () => {
     const res = await reportBug(new NextRequest(`${BASE}/api/report-bug`, { method: "POST", body: "x", headers: { "content-type": "text/plain" } }));
     expect(res.status).toBe(400);
   });

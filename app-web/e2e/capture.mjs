@@ -6,13 +6,14 @@
  */
 import { assert, assertEq, isMain, runSuites } from "./lib/harness.mjs";
 import { reqs } from "./lib/mocks.mjs";
-import { CAT, ACC, OCR_FULL, OCR_PARTIAL, OCR_DUPLICATE, OCR_FAIL_503, P, day, bigPdf, renderBigPhoto } from "./lib/fixtures.mjs";
+import { CAT, ACC, OCR_FULL, OCR_PARTIAL, OCR_DUPLICATE, OCR_FAIL_503, P, USER, day, bigPdf, renderBigPhoto } from "./lib/fixtures.mjs";
 import { field, F, SAVE_BTN, openCapture, openManual, attach, fillManual, isSelected } from "./lib/form.mjs";
 
 const receipt = (t, id = "rcptthaiwatsadu", name = "thaiwatsadu-receipt.jpg") => ({ name, buffer: t.receipts[id] });
 const saveBtn = (page) => page.getByRole("button", { name: SAVE_BTN });
 const lastPost = (state) => reqs(state, "POST", "/api/expenses").at(-1)?.json;
-const DRAFT_KEY = "tdfb-expense-draft-v1";
+// Drafts are kept per signed-in user (D-18), so a shared phone never offers one person another's draft.
+const DRAFT_KEY = `tdfb-expense-draft-v1:${USER.name}`;
 
 /** OCR mock whose behaviour the test flips via state.ocrMode (StrictMode fires the first read twice in dev). */
 const switchableOcr = (initial) => ({
@@ -394,23 +395,17 @@ export const suite = {
     {
       key: "cap-big-pdf",
       area: "Single capture",
-      scenario: "PDF larger than 4 MB shows the too-large message and keeps the form",
-      steps: "Attach a 4.3 MB PDF (generated) → OCR fills form → save",
-      expected: "'ไฟล์ใหญ่เกิน 4MB …' + 'ข้อมูลที่กรอกไว้ยังอยู่ครบ'; no /api/upload, no POST /api/expenses; fields still filled",
+      scenario: "PDF larger than 4 MB is refused as soon as it is attached",
+      steps: "Attach a 4.3 MB PDF (generated)",
+      expected: "'ไฟล์ใหญ่เกิน 4MB …' straight away; no OCR call, no /api/upload, no POST /api/expenses",
       async run(t) {
-        const { page, state } = t;
+        const { state } = t;
         await attach(t, [{ name: "big-invoice.pdf", mimeType: "application/pdf", buffer: bigPdf() }]);
-        await t.waitText("อ่านข้อมูลจากใบเสร็จแล้ว");
-        assert(await t.visibleText("PDF"), "PDF placeholder thumbnail missing");
-        await saveBtn(page).click();
         await t.waitText("ไฟล์ใหญ่เกิน 4MB");
-        assert(await t.visibleText("ข้อมูลที่กรอกไว้ยังอยู่ครบ"), "keep-data reassurance missing");
+        assertEq(reqs(state, "POST", "/api/ocr").length, 0, "OCR calls");
         assertEq(reqs(state, "POST", "/api/upload").length, 0, "upload calls");
         assertEq(reqs(state, "POST", "/api/expenses").length, 0, "POSTs");
-        assertEq(await field(page, F.supplierTh).inputValue(), OCR_FULL().supplierNameTh, "form kept");
-        await page.getByText("ไฟล์ใหญ่เกิน 4MB").evaluate((el) => el.scrollIntoView({ block: "center" }));
-        t.note("message only appears at save time, after the user has reviewed the whole form");
-        return "too-large message shown at save, nothing uploaded or saved, form intact";
+        return "too-large message shown at attach time, nothing read, uploaded or saved";
       },
     },
     {

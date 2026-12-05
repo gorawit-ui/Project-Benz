@@ -87,14 +87,14 @@ export const suite = {
       area: "Batch capture",
       scenario: "3 files → sequential OCR → 2 ready → partial submit (app logic, native validation bypassed)",
       steps: "Attach 3 receipts (A full, B low-confidence partial, C full) → watch overlay progress (fake clock skips 15 s pacing) → check ready count → press บันทึก 2 บิลที่พร้อม with the form's native validation switched off (see batch-partial-submit) → inspect dry-run, uploads, batch POST → ตรวจบิลที่เหลือต่อ",
-      expected: "Overlay 'อ่านแล้ว 1/2 จาก 3'; 'พร้อมบันทึก 2 จาก 3 บิล' + 'รอตรวจ 1 ใบ'; dry-run of 2 items with no upload first; then exactly 2 uploads + POST with receiptFileLinks, numeric amounts, confirmDuplicates false; dialog says 2 saved as ตรวจแล้ว and the rest stays; B remains on screen",
+      expected: "Overlay 'อ่านแล้ว 1/2 จาก 3'; 'พร้อมบันทึก 2 จาก 3 บิล' + 'ต้องตรวจเพิ่ม 1 ใบ'; dry-run of 2 items with no upload first; then exactly 2 uploads + POST with receiptFileLinks, numeric amounts, confirmDuplicates false; dialog says 2 saved as ตรวจแล้ว and the rest stays; B remains on screen",
       timeoutMs: 120e3,
       open: { mocks: { ocr: ocrByName } },
       async run(t) {
         const { page, state } = t;
         await startBatch(t);
         await t.waitText("พร้อมบันทึก 2 จาก 3 บิล");
-        assert(await t.visibleText("รอตรวจ 1 ใบ"), "not-ready badge missing");
+        assert(await t.visibleText("ต้องตรวจเพิ่ม 1 ใบ"), "not-ready badge missing");
         assert(await t.visibleText("ยอดรวมของบิลที่พร้อม ฿4,119.5"), "ready total (1,979.5 + 2,140) not shown");
         assertEq((await saveButton(page).textContent()).trim(), "บันทึก 2 บิลที่พร้อม และผ่านอัตโนมัติ", "button label");
         assert(await card(page, FILES.B).getByText("อ่านได้ไม่ชัด").first().isVisible(), "B low-confidence text missing");

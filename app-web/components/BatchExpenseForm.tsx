@@ -7,7 +7,7 @@ import type { ExtractedReceiptData } from "@/lib/ocr";
 import { ACC_NAME_OPTIONS, CATEGORY_OPTIONS, getAccNameForCategory, matchCategoryAndAccName } from "@/lib/categoryMapping";
 import { runWithConcurrency } from "@/lib/concurrency";
 import { requestOcr } from "@/lib/ocrClient";
-import { prepareFileForUpload } from "@/lib/imageForOcr";
+import { FILE_TOO_LARGE_MESSAGE, prepareFileForUpload, uploadPlanFor } from "@/lib/imageForOcr";
 import { ActionButton, PageShell, SectionHeading, Surface } from "./ui";
 import OcrProgressOverlay from "./OcrProgressOverlay";
 import ComboBox from "./ComboBox";
@@ -117,6 +117,8 @@ function isEntryComplete(entry: Entry) {
  * values being submitted.
  */
 export function isEntryReady(entry: Entry): boolean {
+  // A PDF over the upload limit can never reach Drive — never offer it for saving.
+  if (uploadPlanFor(entry.file) === "too-large") return false;
   return entry.ocrState !== "loading" && isEntryComplete(entry);
 }
 
@@ -171,14 +173,18 @@ function ocrPatch(data: ExtractedReceiptData): Partial<FormState> {
 export default function BatchExpenseForm({ files }: { files: File[] }) {
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>(() =>
-    files.map((file, index) => ({
-      key: String(index) + "-" + file.name + "-" + file.lastModified,
-      file,
-      form: emptyForm(),
-      ocrState: "loading",
-      ocrText: "กำลังอ่านข้อมูลจากเอกสาร...",
-      fundTypeLocked: false,
-    }))
+    files.map((file, index) => {
+      // Say a too-large PDF can't be saved now, not after the user fills it in.
+      const tooLarge = uploadPlanFor(file) === "too-large";
+      return {
+        key: String(index) + "-" + file.name + "-" + file.lastModified,
+        file,
+        form: emptyForm(),
+        ocrState: tooLarge ? "warning" : "loading",
+        ocrText: tooLarge ? FILE_TOO_LARGE_MESSAGE : "กำลังอ่านข้อมูลจากเอกสาร...",
+        fundTypeLocked: false,
+      };
+    })
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,6 +194,10 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   // Set when the server's pre-save check flagged possible duplicates: the
   // next press of the save button confirms them instead of re-checking.
   const [duplicatesPending, setDuplicatesPending] = useState(false);
+  // The last save wrote some bills but then failed — say so in the dialog.
+  const [partialFailure, setPartialFailure] = useState(false);
+  // The final leftover bill went through the single save (รอตรวจ).
+  const [lastSavedAsSingle, setLastSavedAsSingle] = useState(false);
   // How many entries were still on the page after the last save — decides
   // whether this was a partial save (stay here) or the last one (go to the
   // dashboard).
@@ -240,7 +250,8 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   }
 
   useEffect(() => {
-    void runWithConcurrency(entries, OCR_CONCURRENCY, runEntryOcr, { minIntervalMs: OCR_MIN_INTERVAL_MS });
+    const readable = entries.filter((entry) => uploadPlanFor(entry.file) !== "too-large");
+    void runWithConcurrency(readable, OCR_CONCURRENCY, runEntryOcr, { minIntervalMs: OCR_MIN_INTERVAL_MS });
     // files are fixed when entering this page; each entry must be OCR'd once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -262,10 +273,13 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   }
 
   function updateGrandTotal(key: string, value: string) {
+    // An amount change can make or break a duplicate match — re-check on save.
+    setDuplicatesPending(false);
     setEntries((current) => current.map((entry) => {
       if (entry.key !== key) return entry;
       return {
         ...entry,
+        duplicateLabel: undefined,
         form: entry.form.hasVat
           ? { ...entry.form, grandTotal: value }
           : { ...entry.form, amountBeforeVat: value, vatAmount: "0", grandTotal: value },
@@ -274,15 +288,58 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   }
 
   function setVatEnabled(key: string, hasVat: boolean) {
+    setDuplicatesPending(false);
     setEntries((current) => current.map((entry) => {
       if (entry.key !== key) return entry;
-      if (hasVat) return { ...entry, form: { ...entry.form, hasVat: true } };
+      if (hasVat) {
+        // Turning VAT back on: split the total into before-VAT + 7% VAT
+        // instead of leaving "1,070 / 0 / 1,070" with the switch on.
+        const total = Number(entry.form.grandTotal);
+        if (!Number.isFinite(total) || total <= 0) return { ...entry, duplicateLabel: undefined, form: { ...entry.form, hasVat: true } };
+        const before = round2(total / (1 + VAT_RATE));
+        return {
+          ...entry,
+          duplicateLabel: undefined,
+          form: { ...entry.form, hasVat: true, amountBeforeVat: String(before), vatAmount: String(round2(total - before)) },
+        };
+      }
       const total = entry.form.grandTotal || entry.form.amountBeforeVat;
       return {
         ...entry,
+        duplicateLabel: undefined,
         form: { ...entry.form, hasVat: false, amountBeforeVat: total, vatAmount: "0", grandTotal: total },
       };
     }));
+  }
+
+  /** The last bill on the page, saved as an ordinary single bill (รอตรวจ). */
+  async function submitLastBillAsSingle(entry: Entry) {
+    setSubmitting(true);
+    try {
+      const receiptFileLink = await upload(entry);
+      const res = await fetch("/api/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...entry.form,
+          amountBeforeVat: entry.form.hasVat ? Number(entry.form.amountBeforeVat) : Number(entry.form.grandTotal),
+          vatAmount: entry.form.hasVat ? Number(entry.form.vatAmount) : 0,
+          grandTotal: Number(entry.form.grandTotal),
+          receiptFileLink,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "บันทึกไม่สำเร็จ");
+      savedKeysRef.current.add(entry.key);
+      setEntries((current) => current.filter((item) => item.key !== entry.key));
+      setSavedCount(1);
+      setRemainingAfterSave(0);
+      setLastSavedAsSingle(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "บันทึกไม่สำเร็จ");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function upload(entry: Entry): Promise<string> {
@@ -316,7 +373,14 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
     // The batch endpoint carries the multi-file auto-approval policy, so it
     // needs at least the 2 bills that policy is defined for. One ready bill
     // waits for a second rather than going through as an auto-approved
-    // single — that would approve a bill nobody else reviewed.
+    // single — that would approve a bill nobody else reviewed. The exception
+    // is the very last bill left on the page (after earlier partial saves):
+    // it goes through the normal single save and waits in รอตรวจ like any
+    // single bill, instead of being stuck with no way to send it.
+    if (ready.length === 1 && entries.length === 1) {
+      await submitLastBillAsSingle(ready[0]);
+      return;
+    }
     if (ready.length < MIN_BATCH_SUBMIT) {
       setError(`ต้องมีบิลที่ตรวจครบอย่างน้อย ${MIN_BATCH_SUBMIT} ใบจึงจะบันทึกได้ (ตอนนี้พร้อม ${ready.length} ใบ)`);
       return;
@@ -355,8 +419,11 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         if (!checkRes.ok) throw new Error(check.error || "ตรวจข้อมูลก่อนบันทึกไม่สำเร็จ");
       }
 
-      // 2. Upload, then save.
-      const receiptFileLinks = await Promise.all(ready.map(upload));
+      // 2. Upload, then save. The first file goes alone: on the first upload
+      //    of a month it creates that month's Drive folder, and 20 parallel
+      //    uploads each used to miss the folder list and create their own.
+      const firstLink = await upload(ready[0]);
+      const receiptFileLinks = [firstLink, ...(await Promise.all(ready.slice(1).map(upload)))];
       const res = await post({
         items: ready.map((entry, index) => toItem(entry, receiptFileLinks[index])),
         confirmDuplicates: duplicatesPending,
@@ -372,10 +439,15 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
       if (savedEntries.length > 0) {
         const savedKeys = new Set(savedEntries.map((entry) => entry.key));
         savedKeys.forEach((key) => savedKeysRef.current.add(key));
-        const remaining = entries.filter((entry) => !savedKeys.has(entry.key));
-        setEntries(remaining);
+        // Filter the *current* entries: an OCR result that arrived while this
+        // save was in flight is already in state, and rebuilding from the
+        // `entries` captured at submit time threw it away (the bill then sat
+        // on "กำลังอ่านบิล..." forever).
+        const remainingCount = entries.filter((entry) => !savedKeys.has(entry.key)).length;
+        setEntries((current) => current.filter((entry) => !savedKeys.has(entry.key)));
         setSavedCount(savedEntries.length);
-        setRemainingAfterSave(remaining.length);
+        setRemainingAfterSave(remainingCount);
+        setPartialFailure(!res.ok);
         setAutoAdvanceCount(
           ready.filter(
             (entry, index) =>
@@ -400,7 +472,9 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
   const readyCount = entries.filter(isEntryReady).length;
   const notReadyCount = entries.length - readyCount;
   const stillReadingCount = entries.filter((entry) => entry.ocrState === "loading").length;
-  const canSubmit = readyCount >= MIN_BATCH_SUBMIT;
+  // The last bill left on the page may go alone (as a single bill, รอตรวจ).
+  const lastBillAlone = entries.length === 1 && readyCount === 1;
+  const canSubmit = readyCount >= MIN_BATCH_SUBMIT || lastBillAlone;
   const readyTotal = entries.filter(isEntryReady).reduce((sum, entry) => sum + (Number(entry.form.grandTotal) || 0), 0);
   const autoAdvanceNote =
     autoAdvanceCount > 0 ? ` (${autoAdvanceCount} บิลถูกจัดเป็นเงินทดรองจ่ายอัตโนมัติ เพราะเงินสดย่อยเดือนนี้ครบ ฿20,000)` : "";
@@ -416,7 +490,10 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         ระบบกำลังอ่านบิลทีละใบ บิลที่อ่านเสร็จแล้วตรวจและแก้ข้อมูลได้เลย บิลที่ตรวจครบจะบันทึกเป็นรายการแยกบิลและผ่านอัตโนมัติ ส่วนประเภทเงินระบบจะจัดให้ตามวงเงินสดย่อย ฿20,000 ต่อเดือน
       </p>
 
-      <form onSubmit={submit} className="mt-6 space-y-5">
+      {/* noValidate: readiness is checked per bill by isEntryReady. With
+          native validation on, a still-incomplete bill's empty "required"
+          field blocked saving the bills that *were* ready. */}
+      <form onSubmit={submit} noValidate className="mt-6 space-y-5">
         {entries.map((entry, index) => (
           <Surface key={entry.key} className="p-4 sm:p-6">
             <SectionHeading number={String(index + 1)} title={entry.file.name} description={entry.ocrText} />
@@ -562,13 +639,15 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
             </div>
             {notReadyCount > 0 && (
               <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                {stillReadingCount > 0 ? `กำลังอ่าน ${stillReadingCount} ใบ` : `รอตรวจ ${notReadyCount} ใบ`}
+                {stillReadingCount > 0 ? `กำลังอ่าน ${stillReadingCount} ใบ` : `ต้องตรวจเพิ่ม ${notReadyCount} ใบ`}
               </span>
             )}
           </div>
           <ActionButton type="submit" disabled={submitting || !canSubmit} className="w-full">
             {submitting
               ? "กำลังตรวจ อัปโหลด และบันทึก..."
+              : lastBillAlone
+                ? "บันทึกบิลสุดท้าย (ส่งเข้ารอตรวจ)"
               : canSubmit && duplicatesPending
                 ? `ยืนยันบันทึก ${readyCount} บิล (รวมบิลที่อาจซ้ำ)`
               : canSubmit
@@ -588,7 +667,7 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         // after a partial save would strand the bills still on screen.
         remainingAfterSave > 0 ? (
           <SuccessDialog
-            title="บันทึกสำเร็จแล้ว"
+            title={partialFailure ? "บันทึกได้บางส่วน" : "บันทึกสำเร็จแล้ว"}
             detail={`บันทึก ${savedCount} บิลแล้ว สถานะเป็น “ตรวจแล้ว”${autoAdvanceNote} ส่วนที่เหลือยังอยู่ในหน้านี้เพื่อให้ตรวจและส่งต่อได้`}
             primaryLabel="ตรวจบิลที่เหลือต่อ"
             onPrimary={() => setSavedCount(null)}
@@ -597,7 +676,11 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         ) : (
           <SuccessDialog
             title="บันทึกสำเร็จแล้ว"
-            detail={`อัปโหลดและบันทึก ${savedCount} บิลลง Google Sheet แล้ว สถานะเป็น “ตรวจแล้ว”${autoAdvanceNote} กำลังพาไปหน้า Dashboard`}
+            detail={
+              lastSavedAsSingle
+                ? "บันทึกบิลสุดท้ายแล้ว บิลนี้ส่งแยกเป็นบิลเดี่ยว จึงอยู่ในสถานะ “รอตรวจ” กำลังพาไปหน้า Dashboard"
+                : `อัปโหลดและบันทึก ${savedCount} บิลลง Google Sheet แล้ว สถานะเป็น “ตรวจแล้ว”${autoAdvanceNote} กำลังพาไปหน้า Dashboard`
+            }
             primaryLabel="ไปที่ Dashboard ตอนนี้"
             onPrimary={() => router.push("/dashboard")}
             autoRedirectSeconds={autoAdvanceCount > 0 ? 5 : 2}
