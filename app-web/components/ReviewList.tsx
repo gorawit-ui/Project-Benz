@@ -3,8 +3,37 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExpenseRow } from "@/lib/sheets";
 import ReceiptViewer from "./ReceiptViewer";
+import EditExpenseDialog from "./EditExpenseDialog";
+
+type NeedsFixItem = { monthTab: string; row: ExpenseRow };
+
+/**
+ * Floating, auto-dismissing confirmation. Sits above the mobile bottom nav —
+ * at bottom-6 it rendered underneath it on phones and was never seen.
+ */
+function toastElementFor(toast: string | null) {
+  if (!toast) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 sm:bottom-6">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-2 rounded-full bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white shadow-lg"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        {toast}
+      </div>
+    </div>
+  );
+}
 
 export default function ReviewList() {
+  const [view, setView] = useState<"pending" | "needsFix">("pending");
+  const [needsFix, setNeedsFix] = useState<NeedsFixItem[] | null>(null);
+  const [needsFixError, setNeedsFixError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<NeedsFixItem | null>(null);
   const [rows, setRows] = useState<ExpenseRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -44,6 +73,26 @@ export default function ReviewList() {
       setError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
     }
   }
+
+  /** Bills sent back for fixing, across every month — a bill sent back last month still needs fixing now. */
+  async function loadNeedsFix() {
+    try {
+      const res = await fetch("/api/expenses/needs-fix");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "โหลดรายการที่ต้องแก้ไขไม่สำเร็จ");
+      setNeedsFixError(null);
+      setNeedsFix(data.items as NeedsFixItem[]);
+    } catch (err) {
+      setNeedsFixError(err instanceof Error ? err.message : "โหลดรายการที่ต้องแก้ไขไม่สำเร็จ");
+    }
+  }
+
+  useEffect(() => {
+    (async () => {
+      await Promise.resolve(); // let the first render commit before loading
+      await loadNeedsFix();
+    })();
+  }, []);
 
   useEffect(() => {
     // Initial load: fetch the month list, default selection to the first
@@ -87,15 +136,33 @@ export default function ReviewList() {
     return res.ok;
   }
 
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  // A failed approve/send-back is shown above the list, not instead of it:
+  // `error` is for "the list itself couldn't load" and replaced the whole
+  // page, while load() clears it — so bulk failures vanished on reload.
+  const [actionError, setActionError] = useState<string | null>(null);
+
   async function setStatus(id: string, status: "ตรวจแล้ว" | "ต้องแก้ไข") {
+    // Sending a bill back without saying why leaves whoever fixes it
+    // guessing — ask for the reason right where it's typed.
+    if (status === "ต้องแก้ไข" && !(noteDrafts[id] ?? "").trim()) {
+      setRowErrors((prev) => ({ ...prev, [id]: "ใส่เหตุผลที่ต้องแก้ไขในช่องหมายเหตุก่อน" }));
+      return;
+    }
+    setRowErrors((prev) => ({ ...prev, [id]: "" }));
+    setActionError(null);
     setBusyId(id);
     try {
       const ok = await updateOne(id, status);
       if (!ok) throw new Error("อัปเดตสถานะไม่สำเร็จ");
       if (status === "ตรวจแล้ว") showToast("อนุมัติเรียบร้อย! 🎉");
+      else {
+        showToast("ส่งกลับให้แก้ไขแล้ว");
+        void loadNeedsFix();
+      }
       await load(selectedMonth);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
+      setActionError(err instanceof Error ? err.message : "อัปเดตสถานะไม่สำเร็จ ลองใหม่อีกครั้ง");
     } finally {
       setBusyId(null);
     }
@@ -118,26 +185,112 @@ export default function ReviewList() {
   async function bulkApprove() {
     if (selectedIds.size === 0) return;
     setBulkBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const ids = Array.from(selectedIds);
       const results = await Promise.all(ids.map((id) => updateOne(id, "ตรวจแล้ว")));
-      const failedCount = results.filter((ok) => !ok).length;
-      if (failedCount > 0) {
-        setError(`อนุมัติไม่สำเร็จ ${failedCount} จาก ${ids.length} รายการ — ลองใหม่อีกครั้งสำหรับรายการที่เหลือ`);
+      const failedIds = ids.filter((_, i) => !results[i]);
+      if (failedIds.length < ids.length) {
+        showToast(`อนุมัติเรียบร้อย ${ids.length - failedIds.length} รายการ! 🎉`);
       }
-      if (failedCount < ids.length) {
-        showToast(`อนุมัติเรียบร้อย ${ids.length - failedCount} รายการ! 🎉`);
-      }
-      setSelectedIds(new Set());
+      // Keep the failed ones selected so a retry is one tap.
+      setSelectedIds(new Set(failedIds));
       await load(selectedMonth);
+      // Set after the reload — load() resets errors, which used to wipe this message.
+      if (failedIds.length > 0) {
+        setActionError(`อนุมัติไม่สำเร็จ ${failedIds.length} จาก ${ids.length} รายการ (ยังเลือกค้างไว้) — กด "ตรวจแล้วที่เลือก" อีกครั้งเพื่อลองใหม่`);
+      }
     } finally {
       setBulkBusy(false);
     }
   }
 
+  const viewTabs = (
+    <div role="tablist" aria-label="มุมมองรายการ" className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-1 text-sm">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={view === "pending"}
+        onClick={() => setView("pending")}
+        className={`min-h-10 rounded-lg px-4 font-medium ${view === "pending" ? "bg-white text-emerald-800 shadow-sm" : "text-zinc-600"}`}
+      >
+        รอตรวจ
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={view === "needsFix"}
+        onClick={() => setView("needsFix")}
+        className={`min-h-10 rounded-lg px-4 font-medium ${view === "needsFix" ? "bg-white text-red-800 shadow-sm" : "text-zinc-600"}`}
+      >
+        ต้องแก้ไข{needsFix && needsFix.length > 0 ? ` (${needsFix.length})` : ""}
+      </button>
+    </div>
+  );
+
+  const editDialog = editing && (
+    <EditExpenseDialog
+      row={editing.row}
+      monthTab={editing.monthTab}
+      onClose={() => setEditing(null)}
+      onSaved={() => {
+        setEditing(null);
+        showToast("แก้ไขแล้ว ส่งกลับไปรอตรวจ 👍");
+        void loadNeedsFix();
+        void load(selectedMonth);
+      }}
+    />
+  );
+
+  if (view === "needsFix") {
+    return (
+      <div className="space-y-4">
+        {toastElementFor(toast)}
+        {viewTabs}
+        {editDialog}
+        {needsFixError ? (
+          <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{needsFixError}</p>
+        ) : needsFix === null ? (
+          <div className="h-32 animate-pulse rounded-xl bg-zinc-200" />
+        ) : needsFix.length === 0 ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-10 text-center">
+            <p className="text-3xl">👌</p>
+            <p className="mt-2 text-sm font-semibold text-emerald-900">ไม่มีรายการที่ต้องแก้ไข</p>
+          </div>
+        ) : (
+          needsFix.map((item) => (
+            <div key={item.monthTab + item.row.id} className="rounded-xl border border-red-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-zinc-900">{item.row.supplierNameTh}</p>
+                  <p className="text-sm text-zinc-500">{item.row.expenseDetail}</p>
+                </div>
+                <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700">ต้องแก้ไข</span>
+              </div>
+              <p className="mt-2 text-sm text-zinc-700">
+                {item.row.id} · {item.monthTab} · {item.row.grandTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท · บันทึกโดย {item.row.recordedBy}
+              </p>
+              <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                <span className="font-semibold">เหตุผล:</span> {item.row.note || "ไม่ได้ระบุ"}
+                {item.row.reviewedBy ? ` — ${item.row.reviewedBy}` : ""}
+              </p>
+              <button
+                type="button"
+                onClick={() => setEditing(item)}
+                className="mt-3 min-h-11 w-full rounded-md bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 sm:w-auto"
+              >
+                แก้ไขแล้วส่งตรวจใหม่
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    );
+  }
+
   const monthSelect = months.length > 0 && (
     <select
+      aria-label="เลือกเดือน"
       value={selectedMonth}
       onChange={(e) => handleMonthChange(e.target.value)}
       className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
@@ -154,25 +307,12 @@ export default function ReviewList() {
   // so it stays visible across the reload that follows a successful
   // approve (including the "no pending left" branch the list lands on once
   // the last row is approved).
-  const toastElement = toast && (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex items-center gap-2 rounded-full bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white shadow-lg"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        {toast}
-      </div>
-    </div>
-  );
-
+  const toastElement = toastElementFor(toast);
   if (error) {
     return (
       <div className="space-y-3">
         {toastElement}
+        {viewTabs}
         {monthSelect}
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       </div>
@@ -183,6 +323,7 @@ export default function ReviewList() {
     return (
       <div className="space-y-4">
         {toastElement}
+        {viewTabs}
         {monthSelect}
         <div className="h-12 animate-pulse rounded-xl bg-zinc-200" />
         <div className="h-40 animate-pulse rounded-xl bg-zinc-200" />
@@ -197,6 +338,7 @@ export default function ReviewList() {
     return (
       <div className="space-y-3">
         {toastElement}
+        {viewTabs}
         {monthSelect}
         {/* Nothing pending is good news — the old blank-looking line read
             like an error rather than "you're done". */}
@@ -215,7 +357,12 @@ export default function ReviewList() {
   return (
     <div className="space-y-4">
       {toastElement}
+      {viewTabs}
       {monthSelect}
+
+      {actionError && (
+        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>
+      )}
 
       {/* Bulk-approve bar — stacks (checkbox row, then a full-width button)
           below the sm breakpoint since both together don't comfortably fit
@@ -263,10 +410,18 @@ export default function ReviewList() {
                 <p className="text-sm text-zinc-500">{row.expenseDetail}</p>
               </div>
             </div>
-            <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
-              {row.status}
-            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {/* Saved with a duplicate warning (the user confirmed it at
+                  entry) — the reviewer is the one who has to cross-check. */}
+              {row.duplicateWarning && (
+                <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700">⚠️ {row.duplicateWarning}</span>
+              )}
+              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
+                {row.status}
+              </span>
+            </div>
           </div>
+          {row.note && <p className="mt-2 rounded-md bg-zinc-50 px-3 py-1.5 text-xs text-zinc-600">หมายเหตุ: {row.note}</p>}
 
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
             <div>
@@ -316,11 +471,13 @@ export default function ReviewList() {
           <div className="mt-4 space-y-2">
             <input
               type="text"
-              placeholder="หมายเหตุ (ถ้ามี)"
+              placeholder="หมายเหตุ (ต้องใส่ถ้าส่งกลับให้แก้ไข)"
+              aria-label={`หมายเหตุสำหรับ ${row.id}`}
               className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
               value={noteDrafts[row.id] ?? ""}
               onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [row.id]: e.target.value }))}
             />
+            {rowErrors[row.id] && <p className="text-xs font-medium text-red-700">{rowErrors[row.id]}</p>}
             <div className="flex gap-2">
               <button
                 disabled={busyId === row.id}

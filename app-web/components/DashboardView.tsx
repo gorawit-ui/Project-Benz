@@ -264,6 +264,7 @@ export default function DashboardView() {
 
   const monthSelect = months.length > 0 && (
     <select
+      aria-label="เลือกเดือน"
       value={selectedMonth}
       onChange={(e) => handleMonthChange(e.target.value)}
       className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
@@ -278,7 +279,7 @@ export default function DashboardView() {
 
   // Floating, auto-dismissing confirmation — rendered in every branch below.
   const toastElement = toast && (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 sm:bottom-6">
       <div
         role="status"
         aria-live="polite"
@@ -480,6 +481,7 @@ export default function DashboardView() {
       {/* Filters */}
       <div className="flex flex-col gap-3 rounded-xl border border-[var(--line)] bg-white p-3 sm:flex-row sm:items-center">
         <select
+          aria-label="กรองตามสถานะ"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as "" | "ยกเลิก")}
           className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
@@ -488,6 +490,7 @@ export default function DashboardView() {
           <option value="ยกเลิก">รายการที่ยกเลิก (Log)</option>
         </select>
         <select
+          aria-label="กรองตามหมวดหมู่"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
           className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
@@ -502,6 +505,7 @@ export default function DashboardView() {
         <input
           type="text"
           placeholder="ค้นหาร้านค้า..."
+          aria-label="ค้นหาซัพพลายเออร์"
           value={vendorSearch}
           onChange={(e) => setVendorSearch(e.target.value)}
           className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm sm:max-w-xs"
@@ -684,13 +688,22 @@ export default function DashboardView() {
           stays usable on a phone. */}
       {cancelModalRow && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-            <h3 className="text-sm font-bold text-zinc-900">ยกเลิกรายการ</h3>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-modal-title"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setCancelModalRow(null);
+            }}
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <h3 id="cancel-modal-title" className="text-sm font-bold text-zinc-900">ยกเลิกรายการ</h3>
             <p className="mt-1 text-xs text-zinc-500">
               {cancelModalRow.supplierNameTh} · {formatBaht(cancelModalRow.grandTotal)}
             </p>
-            <label className="mt-4 block text-xs font-medium text-zinc-600">เหตุผลที่ยกเลิก (จำเป็น)</label>
+            <label htmlFor="cancel-reason" className="mt-4 block text-xs font-medium text-zinc-600">เหตุผลที่ยกเลิก (จำเป็น)</label>
             <textarea
+              id="cancel-reason"
               autoFocus
               rows={3}
               value={cancelReason}

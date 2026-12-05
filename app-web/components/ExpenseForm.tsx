@@ -7,6 +7,7 @@ import type { ExtractedReceiptData } from "@/lib/ocr";
 import { findDuplicateExpense } from "@/lib/duplicateCheck";
 import { CATEGORY_OPTIONS, ACC_NAME_OPTIONS, getAccNameForCategory, matchCategoryAndAccName } from "@/lib/categoryMapping";
 import { requestOcr } from "@/lib/ocrClient";
+import { FILE_TOO_LARGE_MESSAGE, prepareFileForUpload, uploadPlanFor } from "@/lib/imageForOcr";
 import ComboBox from "./ComboBox";
 import { ActionButton, SectionHeading } from "./ui";
 import BilliMascot from "./BilliMascot";
@@ -131,6 +132,13 @@ export default function ExpenseForm({
   // A draft recovered from a previous session, offered rather than applied —
   // see the DRAFT_KEY block below.
   const [recoverableDraft, setRecoverableDraft] = useState<FormState | null>(null);
+  // True once the stored draft has been read. Until then the persist effect
+  // must not touch storage — on mount the form is still empty, and removing
+  // "the empty draft" deleted the real one before the user could recover it.
+  const [draftChecked, setDraftChecked] = useState(false);
+  // One draft per person: on a shared device the next user must not be
+  // offered the previous user's half-entered bill.
+  const draftKey = `${DRAFT_KEY}:${recordedByName}`;
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -217,7 +225,14 @@ export default function ExpenseForm({
 
   function setVatEnabled(hasVat: boolean) {
     setForm((prev) => {
-      if (hasVat) return { ...prev, hasVat: true };
+      if (hasVat) {
+        // Turning VAT back on splits the total into before-VAT + 7% VAT —
+        // leaving "1,070 / 0 / 1,070" with the switch on saved hasVat with VAT 0.
+        const total = Number(prev.grandTotal);
+        if (!Number.isFinite(total) || total <= 0) return { ...prev, hasVat: true };
+        const before = round2(total / (1 + VAT_RATE));
+        return { ...prev, hasVat: true, amountBeforeVat: String(before), vatAmount: String(round2(total - before)) };
+      }
       const total = prev.grandTotal || prev.amountBeforeVat;
       return { ...prev, hasVat: false, amountBeforeVat: total, vatAmount: "0", grandTotal: total };
     });
@@ -370,6 +385,12 @@ export default function ExpenseForm({
   }
 
   function handleFileSelected(file: File | null) {
+    // A PDF over the upload limit would only fail at save time — refuse it now.
+    if (file && uploadPlanFor(file) === "too-large") {
+      setReceiptFile(null);
+      setOcrMessage({ type: "error", text: FILE_TOO_LARGE_MESSAGE });
+      return;
+    }
     setReceiptFile(file);
     setCategorySuggestedByAi(false);
     if (file) {
@@ -382,7 +403,8 @@ export default function ExpenseForm({
   async function uploadReceiptIfNeeded(): Promise<string> {
     if (!receiptFile) return "";
     const body = new FormData();
-    body.append("file", receiptFile);
+    // A recent phone photo can exceed Vercel's 4.5 MB request limit; see prepareFileForUpload.
+    body.append("file", await prepareFileForUpload(receiptFile));
     body.append("supplierName", form.supplierNameEn || form.supplierNameTh || "receipt");
     const res = await fetch("/api/upload", { method: "POST", body });
     if (!res.ok) {
@@ -421,7 +443,7 @@ export default function ExpenseForm({
       setShowSuccessDialog(true);
       // Only now is the draft safe to drop — a failed submit above keeps it.
       try {
-        window.localStorage.removeItem(DRAFT_KEY);
+        window.localStorage.removeItem(draftKey);
       } catch {
         // ignore
       }
@@ -438,7 +460,12 @@ export default function ExpenseForm({
         type: "error",
         // Mention the draft: it has always been kept on a failed submit, but
         // nothing ever told the user, so a failure still felt like data loss.
-        text: `${err instanceof Error ? err.message : "อุ๊ปส์ ส่งข้อมูลไม่สำเร็จ 😅"} — เช็คอินเทอร์เน็ตแล้วกดบันทึกอีกทีนะ ข้อมูลที่กรอกไว้ยังอยู่ครบ`,
+        // Only blame the connection when there's no specific reason — a
+        // too-large file or a validation error needs its own fix, not a retry.
+        text:
+          err instanceof Error && err.message && !(err instanceof TypeError) // TypeError = fetch never reached the server
+            ? `${err.message} — ข้อมูลที่กรอกไว้ยังอยู่ครบ`
+            : "อุ๊ปส์ ส่งข้อมูลไม่สำเร็จ 😅 — เช็คอินเทอร์เน็ตแล้วกดบันทึกอีกทีนะ ข้อมูลที่กรอกไว้ยังอยู่ครบ",
       });
     } finally {
       setSubmitting(false);
@@ -494,7 +521,7 @@ export default function ExpenseForm({
   // started typing into would be worse than losing the draft.
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem(DRAFT_KEY);
+      const stored = window.localStorage.getItem(draftKey);
       if (!stored) return;
       const storedDraft = JSON.parse(stored) as Partial<FormState>;
       // Drafts made before the VAT switch existed should retain the old,
@@ -508,21 +535,28 @@ export default function ExpenseForm({
       setRecoverableDraft(draft);
     } catch {
       // corrupt or unavailable storage (private mode) — nothing to recover
+    } finally {
+      setDraftChecked(true);
     }
-  }, []);
+  }, [draftKey]);
 
   // Persist on every edit. Cheap: a handful of short strings.
   useEffect(() => {
+    // Leave storage alone until the old draft has been read, and while its
+    // recovery banner is still showing — only the user's choice (กู้คืน /
+    // ทิ้งไป) or real typing may replace it.
+    if (!draftChecked) return;
+    if (recoverableDraft && !isDraftWorthKeeping(form)) return;
     try {
       if (isDraftWorthKeeping(form)) {
-        window.localStorage.setItem(DRAFT_KEY, JSON.stringify(form));
+        window.localStorage.setItem(draftKey, JSON.stringify(form));
       } else {
-        window.localStorage.removeItem(DRAFT_KEY);
+        window.localStorage.removeItem(draftKey);
       }
     } catch {
       // storage full or blocked — saving a draft is best-effort only
     }
-  }, [form]);
+  }, [form, draftChecked, recoverableDraft, draftKey]);
 
   const inputClass =
     "mt-1.5 min-h-11 w-full rounded-xl border border-[var(--line-strong)] bg-white px-3 py-2.5 text-sm text-[var(--ink)] outline-none transition placeholder:text-zinc-400 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)]";
@@ -562,7 +596,7 @@ export default function ExpenseForm({
               onClick={() => {
                 setRecoverableDraft(null);
                 try {
-                  window.localStorage.removeItem(DRAFT_KEY);
+                  window.localStorage.removeItem(draftKey);
                 } catch {
                   // ignore
                 }
@@ -578,8 +612,8 @@ export default function ExpenseForm({
       <section>
         <SectionHeading number="1" title="ประเภทและหมวดหมู่" description="ระบบอาจเติมส่วนนี้จากใบเสร็จ กรุณาตรวจสอบก่อนบันทึก" />
       <div>
-        <label className={labelClass}>ประเภทเงิน</label>
-        <div className="mt-1 flex gap-2">
+        <label className={labelClass} id="f-fund-type-label">ประเภทเงิน</label>
+        <div className="mt-1 flex gap-2" role="group" aria-labelledby="f-fund-type-label">
           {(["เงินสดย่อย", "เงินทดรองจ่าย"] as FundType[]).map((option) => (
             <button
               type="button"
@@ -610,8 +644,8 @@ export default function ExpenseForm({
           ~186px, which wrapped "หมวดหมู่" labels to eight lines. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
-          <label className={labelClass}>ประเภทเอกสาร</label>
-          <select
+          <label className={labelClass} htmlFor="f-doc-type">ประเภทเอกสาร</label>
+          <select id="f-doc-type"
             className={inputClass}
             value={form.documentType}
             onChange={(e) => set("documentType", e.target.value as DocumentType)}
@@ -677,8 +711,8 @@ export default function ExpenseForm({
       <SectionHeading number="2" title="ข้อมูลผู้ขายและเอกสาร" description="กรอกข้อมูลสำคัญบนใบเสร็จให้ครบ" />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className={labelClass}>ชื่อซัพพลายเออร์ (ไทย)</label>
-          <input
+          <label className={labelClass} htmlFor="f-supplier-th">ชื่อซัพพลายเออร์ (ไทย)</label>
+          <input id="f-supplier-th"
             className={inputClass}
             value={form.supplierNameTh}
             onChange={(e) => set("supplierNameTh", e.target.value)}
@@ -686,8 +720,8 @@ export default function ExpenseForm({
           />
         </div>
         <div>
-          <label className={labelClass}>ชื่อซัพพลายเออร์ (English)</label>
-          <input
+          <label className={labelClass} htmlFor="f-supplier-en">ชื่อซัพพลายเออร์ (English)</label>
+          <input id="f-supplier-en"
             className={inputClass}
             value={form.supplierNameEn}
             onChange={(e) => set("supplierNameEn", e.target.value)}
@@ -696,8 +730,8 @@ export default function ExpenseForm({
       </div>
 
       <div>
-        <label className={labelClass}>รายละเอียดค่าใช้จ่าย</label>
-        <textarea
+        <label className={labelClass} htmlFor="f-detail">รายละเอียดค่าใช้จ่าย</label>
+        <textarea id="f-detail"
           className={inputClass}
           rows={2}
           value={form.expenseDetail}
@@ -708,8 +742,8 @@ export default function ExpenseForm({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
-          <label className={labelClass}>วันที่ในบิล</label>
-          <input
+          <label className={labelClass} htmlFor="f-bill-date">วันที่ในบิล</label>
+          <input id="f-bill-date"
             type="date"
             className={inputClass}
             value={form.billDate}
@@ -719,8 +753,8 @@ export default function ExpenseForm({
           />
         </div>
         <div>
-          <label className={labelClass}>เลขที่เอกสาร</label>
-          <input
+          <label className={labelClass} htmlFor="f-doc-no">เลขที่เอกสาร</label>
+          <input id="f-doc-no"
             className={inputClass}
             value={form.documentNumber}
             onChange={(e) => set("documentNumber", e.target.value)}
@@ -728,8 +762,8 @@ export default function ExpenseForm({
           />
         </div>
         <div>
-          <label className={labelClass}>เลขที่ PO (ถ้ามี)</label>
-          <input className={inputClass} value={form.poNumber} onChange={(e) => set("poNumber", e.target.value)} />
+          <label className={labelClass} htmlFor="f-po">เลขที่ PO (ถ้ามี)</label>
+          <input id="f-po" className={inputClass} value={form.poNumber} onChange={(e) => set("poNumber", e.target.value)} />
         </div>
       </div>
 
@@ -749,22 +783,22 @@ export default function ExpenseForm({
       {form.hasVat ? (
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
-            <label className={labelClass}>จำนวนเงินก่อน VAT</label>
-            <input type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.amountBeforeVat)} onChange={(e) => handleAmountBeforeVatChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
+            <label className={labelClass} htmlFor="f-before-vat">จำนวนเงินก่อน VAT</label>
+            <input id="f-before-vat" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.amountBeforeVat)} onChange={(e) => handleAmountBeforeVatChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
           </div>
           <div>
-            <label className={labelClass}>VAT 7%</label>
-            <input type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.vatAmount)} onChange={(e) => set("vatAmount", parseMoneyInput(e.target.value))} required />
+            <label className={labelClass} htmlFor="f-vat">VAT 7%</label>
+            <input id="f-vat" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.vatAmount)} onChange={(e) => set("vatAmount", parseMoneyInput(e.target.value))} required />
           </div>
           <div>
-            <label className={labelClass}>ยอดรวม (Grand Total)</label>
-            <input type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
+            <label className={labelClass} htmlFor="f-total">ยอดรวม (Grand Total)</label>
+            <input id="f-total" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
           </div>
         </div>
       ) : (
         <div className="mt-4">
-          <label className={labelClass}>ยอดสุทธิ / ยอดรวม</label>
-          <input type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
+          <label className={labelClass} htmlFor="f-net-total">ยอดสุทธิ / ยอดรวม</label>
+          <input id="f-net-total" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
           <p className="mt-1.5 text-xs text-[var(--muted)]">ระบบจะบันทึกยอดก่อน VAT เท่ากับยอดสุทธิ และ VAT เป็น 0 บาท</p>
         </div>
       )}
@@ -930,7 +964,7 @@ export default function ExpenseForm({
         <ActionButton
           type="submit"
           disabled={submitting || checkingDuplicate}
-          className="sticky bottom-3 z-20 w-full shadow-lg shadow-emerald-950/10 sm:static sm:shadow-none"
+          className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 w-[calc(100%-4.5rem)] shadow-lg sm:w-full shadow-emerald-950/10 sm:static sm:shadow-none"
         >
           {submitting ? "กำลังบันทึก..." : checkingDuplicate ? "กำลังตรวจสอบรายการซ้ำ..." : "บันทึกรายการ (รอตรวจ)"}
         </ActionButton>

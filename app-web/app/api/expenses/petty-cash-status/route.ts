@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
+import { normalizeBillDate } from "@/lib/sheetValues";
+import { bangkokIsoDate } from "@/lib/month";
 import { getPettyCashUsedThisMonth, PETTY_CASH_MONTHLY_THRESHOLD } from "@/lib/pettyCash";
+import { logError } from "@/lib/log";
 
 /**
  * GET /api/expenses/petty-cash-status?billDate=YYYY-MM-DD — sums this
@@ -21,13 +24,17 @@ export async function GET(req: NextRequest) {
   }
 
   const billDate = req.nextUrl.searchParams.get("billDate");
-  const referenceDate = billDate && billDate.trim() ? billDate.trim() : new Date().toISOString().slice(0, 10);
+  // Buddhist-era years converted; junk dates rejected; "today" is Bangkok's.
+  const referenceDate = billDate && billDate.trim() ? normalizeBillDate(billDate.trim()) : bangkokIsoDate();
+  if (!referenceDate) {
+    return NextResponse.json({ error: "invalid billDate" }, { status: 400 });
+  }
 
   try {
     const usedThisMonth = await getPettyCashUsedThisMonth(session.accessToken, team.sheetId, referenceDate);
     return NextResponse.json({ usedThisMonth, threshold: PETTY_CASH_MONTHLY_THRESHOLD });
   } catch (err) {
-    console.error("GET /api/expenses/petty-cash-status failed", err);
+    logError("GET /api/expenses/petty-cash-status failed", err);
     return NextResponse.json({ error: "คำนวณยอดเงินสดย่อยสะสมไม่สำเร็จ" }, { status: 500 });
   }
 }

@@ -28,6 +28,18 @@ export interface NotifyBugInput {
  * Error if Slack itself rejects the request — both are meant to be caught by
  * the calling API route and turned into a helpful error response.
  */
+/**
+ * Escapes user text for Slack mrkdwn: `<`, `>` and `&` are control
+ * characters there, so a raw `<!channel>` pinged the whole channel and
+ * `<https://evil|ดูภาพหน้าจอ>` rendered as a disguised link.
+ */
+export function escapeSlackText(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Longest bug description forwarded to Slack. */
+export const MAX_BUG_MESSAGE_LENGTH = 2000;
+
 export async function notifyBug(input: NotifyBugInput): Promise<void> {
   const webhookUrl = process.env.SLACK_WEBHOOK_URL;
   if (!webhookUrl) {
@@ -37,8 +49,8 @@ export async function notifyBug(input: NotifyBugInput): Promise<void> {
   const mentionUserId = process.env.SLACK_MENTION_USER_ID;
   const lines = [
     ":warning: *แจ้งปัญหา Expense Tracking*",
-    `${mentionUserId ? `<@${mentionUserId}> ` : ""}ผู้แจ้ง: ${input.reporterName} (${input.reporterEmail})`,
-    input.message,
+    `${mentionUserId ? `<@${mentionUserId}> ` : ""}ผู้แจ้ง: ${escapeSlackText(input.reporterName)} (${escapeSlackText(input.reporterEmail)})`,
+    escapeSlackText(input.message.slice(0, MAX_BUG_MESSAGE_LENGTH)),
   ];
   if (input.screenshotLink) {
     lines.push(`<${input.screenshotLink}|ดูภาพหน้าจอที่แนบมา>`);

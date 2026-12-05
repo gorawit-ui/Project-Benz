@@ -9,9 +9,24 @@
  */
 import type { ExpenseRow } from "./sheets";
 
-/** Normalizes a vendor name for comparison: trim + case-insensitive. */
+/**
+ * Normalizes a vendor name for comparison: Unicode NFKC (full-width letters
+ * and non-breaking spaces become their plain forms), zero-width characters
+ * removed, runs of whitespace collapsed, trimmed, case-insensitive. Without
+ * this, "ร้าน  ป้าแดง" (two spaces) or a pasted zero-width space slipped past.
+ */
 function normalizeVendorName(name: string): string {
-  return name.trim().toLowerCase();
+  return name
+    .normalize("NFKC")
+    .replace(/[\u200b-\u200d\u2060\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Amount in whole satang, so 0.1 + 0.2 and 0.3 compare equal. */
+function satang(amount: number): number {
+  return Math.round(amount * 100);
 }
 
 export interface DuplicateCandidate {
@@ -34,8 +49,11 @@ export function findDuplicateExpense(rows: ExpenseRow[], candidate: DuplicateCan
   return (
     rows.find(
       (row) =>
+        // A cancelled row no longer counts: re-entering a bill after
+        // cancelling the wrong version of it is exactly what cancel is for.
+        row.status !== "ยกเลิก" &&
         normalizeVendorName(row.supplierNameTh) === candidateVendor &&
-        row.grandTotal === candidate.grandTotal &&
+        satang(row.grandTotal) === satang(candidate.grandTotal) &&
         row.billDate === candidate.billDate
     ) ?? null
   );

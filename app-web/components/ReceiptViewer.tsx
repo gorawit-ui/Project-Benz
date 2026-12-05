@@ -124,11 +124,11 @@ export default function ReceiptViewer({ link, label = "ใบเสร็จ" }:
               </button>
             </div>
           </div>
-          {/* Stop propagation so clicking the image itself doesn't close it,
-              while clicking the backdrop still does. */}
-          <div className="flex-1 overflow-auto p-4" onClick={(e) => e.stopPropagation()}>
+          {/* Only the image stops propagation: tapping anywhere around it
+              (the dark backdrop) closes the viewer. */}
+          <div className="flex-1 overflow-auto p-4">
             {/* eslint-disable-next-line @next/next/no-img-element -- see above */}
-            <img src={src} alt={label} className="mx-auto max-h-full max-w-full object-contain" />
+            <img src={src} alt={label} onClick={(e) => e.stopPropagation()} className="mx-auto max-h-full max-w-full object-contain" />
           </div>
         </div>
       )}

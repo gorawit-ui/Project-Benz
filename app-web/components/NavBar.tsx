@@ -113,7 +113,18 @@ export default function NavBar() {
             <span className="hidden max-w-[9rem] truncate md:inline">{session.user?.name ?? session.user?.email}</span>
             <ActionButton
               variant="secondary"
-              onClick={() => signOut({ callbackUrl: "/login" })}
+              onClick={() => {
+                // Drafts are per person; signing out on a shared device must
+                // not leave a half-entered bill for whoever signs in next.
+                try {
+                  for (const key of Object.keys(window.localStorage)) {
+                    if (key.startsWith("tdfb-expense-draft")) window.localStorage.removeItem(key);
+                  }
+                } catch {
+                  // storage unavailable — nothing to clear
+                }
+                void signOut({ callbackUrl: "/login" });
+              }}
               className="px-3 py-1.5 text-xs"
             >
               ออกจากระบบ
