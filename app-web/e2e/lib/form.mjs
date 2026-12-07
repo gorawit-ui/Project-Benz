@@ -18,13 +18,13 @@ export const F = {
   billDate: "วันที่ในบิล",
   docNo: "เลขที่เอกสาร",
   po: "เลขที่ PO (ถ้ามี)",
-  beforeVat: "จำนวนเงินก่อน VAT",
+  beforeVat: "ก่อน VAT",
   vat: "VAT 7%",
-  total: "ยอดรวม (Grand Total)",
+  total: "ยอดรวม",
   net: "ยอดสุทธิ / ยอดรวม",
 };
 
-export const SAVE_BTN = "บันทึกรายการ (รอตรวจ)";
+export const SAVE_BTN = "บันทึกรายการ";
 
 /** Opens / and lands on the capture step. */
 export async function openCapture(t) {
@@ -36,7 +36,7 @@ export async function openCapture(t) {
 export async function openManual(t) {
   await openCapture(t);
   await t.page.getByRole("button", { name: "กรอกข้อมูลเอง (ไม่มีรูป)" }).click();
-  await t.waitText("ตรวจข้อมูลทีละส่วน");
+  await t.page.locator("#f-supplier-th").waitFor({ state: "visible", timeout: 20e3 });
 }
 
 /** Attaches image buffers on the capture step (the non-camera file input). */
@@ -63,4 +63,4 @@ export async function fillManual(page, v = {}) {
   await field(page, F.docNo).fill(v.docNo ?? "NO-RECEIPT-001");
 }
 
-export const isSelected = async (locator) => /\bbg-emerald-700\b/.test((await locator.getAttribute("class")) ?? "");
+export const isSelected = async (locator) => (await locator.getAttribute("aria-pressed")) === "true" || /\bbg-emerald-700\b/.test((await locator.getAttribute("class")) ?? "");

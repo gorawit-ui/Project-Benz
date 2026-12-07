@@ -28,7 +28,7 @@ const switchableOcr = (initial) => ({
 });
 
 async function waitSaved(t) {
-  await t.waitText("บันทึกสำเร็จแล้ว", 20e3);
+  await t.waitText("บันทึกแล้ว", 20e3);
 }
 
 export const suite = {
@@ -38,12 +38,12 @@ export const suite = {
       key: "cap-ocr-success",
       area: "Single capture",
       scenario: "Attach photo → OCR fills form → save → request body → success → reset",
-      steps: "Attach Thai Watsadu receipt on capture step → wait OCR → assert every field → press บันทึกรายการ (รอตรวจ) → inspect POST /api/upload + /api/expenses → close success dialog",
+      steps: "Attach Thai Watsadu receipt on capture step → wait OCR → assert every field → press บันทึกรายการ → inspect POST /api/upload + /api/expenses → close success dialog",
       expected: "Overlay shown while reading; fields filled (ใบกำกับภาษี, vendor TH/EN, detail, date, doc no, AI category/acc, 1,850 / 129.5 / 1,979.5, VAT on); body has numeric amounts, hasVat:true, fundType เงินสดย่อย, receiptFileLink from upload; success dialog; form resets",
       async run(t) {
         const { page, state } = t;
         await attach(t, [receipt(t)]);
-        await t.waitText("กำลังอ่านเอกสาร");
+        await t.waitText("กำลังอ่านบิล");
         await t.waitText("อ่านข้อมูลจากใบเสร็จแล้ว");
         const o = OCR_FULL();
         assertEq(await field(page, F.docType).inputValue(), o.documentType, "document type");
@@ -58,7 +58,7 @@ export const suite = {
         assertEq(await field(page, F.vat).inputValue(), "129.5", "VAT");
         assertEq(await field(page, F.total).inputValue(), "1,979.5", "total");
         assertEq(await page.getByRole("switch", { name: "เอกสารนี้มี VAT 7%" }).getAttribute("aria-checked"), "true", "VAT switch");
-        assert(await t.visibleText("หมวดหมู่และชื่อบัญชีนี้ระบบแนะนำให้อัตโนมัติ"), "AI-suggested category note missing");
+        assert(await t.visibleText("หมวดหมู่นี้ระบบแนะนำให้"), "AI-suggested category note missing");
         await t.waitText("ใช้เงินสดย่อยไปแล้ว");
         await t.shot("filled", { fullPage: true });
 
@@ -141,7 +141,8 @@ export const suite = {
       async run(t) {
         const { page, state } = t;
         await attach(t, [receipt(t)]);
-        await t.waitText("กำลังอ่านเอกสาร");
+        await t.waitText("กำลังอ่านบิล");
+        await t.shot("overlay");
         await page.waitForFunction(() => true);
         await page.clock.fastForward(56_000);
         await t.waitText("อ่านข้อมูลนานเกินไป (หมดเวลา)");
@@ -161,8 +162,17 @@ export const suite = {
       async run(t) {
         const { page, state } = t;
         await openManual(t);
+        await t.shot("blank", { fullPage: true });
+        // The category picker: full screen on phones, a search panel under the row on desktop.
+        const cat = page.locator("#odoo-category");
+        await cat.click();
+        await cat.fill("ซ่อม");
+        await page.getByRole("listbox").getByRole("option").first().waitFor();
+        await t.shot("category-picker");
+        await cat.press("Escape");
         await fillManual(page, { billDate: day(1) });
         assertEq(await page.locator("#acc-name").inputValue(), ACC.travel, "paired acc name");
+        await t.shot("category-picked");
         await field(page, F.beforeVat).fill("1000");
         assertEq(await field(page, F.vat).inputValue(), "70", "VAT");
         assertEq(await field(page, F.total).inputValue(), "1,070", "total");
@@ -295,7 +305,7 @@ export const suite = {
       key: "cap-dup-confirm",
       area: "Single capture",
       scenario: "Duplicate warning → confirm and save anyway",
-      steps: "OCR reads a bill matching GM-0151 (vendor+amount+date) → save → warning → ยืนยันบันทึกต่อแม้จะซ้ำ",
+      steps: "OCR reads a bill matching GM-0151 (vendor+amount+date) → save → warning → ยืนยันบันทึก (ไม่ซ้ำ)",
       expected: "Warning names the matching row; nothing saved until confirm; POST carries duplicateWarning 'อาจซ้ำกับ <id>'",
       open: { mocks: { ocr: () => ({ data: OCR_DUPLICATE() }) } },
       async run(t) {
@@ -303,12 +313,12 @@ export const suite = {
         await attach(t, [receipt(t, "rcpt7eleven", "seven-eleven.jpg")]);
         await t.waitText("อ่านข้อมูลจากใบเสร็จแล้ว");
         await saveBtn(page).click();
-        await t.waitText("รายการนี้อาจซ้ำกับรายการที่มีอยู่แล้ว");
+        await t.waitText("รายการนี้อาจซ้ำกับ");
         assert(await t.visibleText(`${P}-0151`), "matching id not shown");
         assertEq(reqs(state, "POST", "/api/expenses").length, 0, "POSTs before confirm");
-        await page.getByText("รายการนี้อาจซ้ำกับรายการที่มีอยู่แล้ว").evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await page.getByText("รายการนี้อาจซ้ำกับ").evaluate((el) => el.scrollIntoView({ block: "center" }));
         await t.shot("warning");
-        await page.getByRole("button", { name: "ยืนยันบันทึกต่อแม้จะซ้ำ" }).click();
+        await page.getByRole("button", { name: "ยืนยันบันทึก (ไม่ซ้ำ)" }).click();
         await waitSaved(t);
         assertEq(lastPost(state).duplicateWarning, `อาจซ้ำกับ ${P}-0151`, "duplicateWarning");
         return `warning showed ${P}-0151; held until confirm; saved with duplicateWarning`;
@@ -318,7 +328,7 @@ export const suite = {
       key: "cap-dup-edit",
       area: "Single capture",
       scenario: "Duplicate warning → edit first, then save clean",
-      steps: "Same duplicate bill → save → แก้ไขข้อมูลก่อน → change ยอดสุทธิ to 430 → save",
+      steps: "Same duplicate bill → save → กลับไปแก้ไข → change ยอดสุทธิ to 430 → save",
       expected: "Warning closes, save button returns, nothing sent; after editing, saves with no warning and duplicateWarning \"\"",
       open: { mocks: { ocr: () => ({ data: OCR_DUPLICATE() }) } },
       async run(t) {
@@ -326,9 +336,9 @@ export const suite = {
         await attach(t, [receipt(t, "rcpt7eleven", "seven-eleven.jpg")]);
         await t.waitText("อ่านข้อมูลจากใบเสร็จแล้ว");
         await saveBtn(page).click();
-        await t.waitText("รายการนี้อาจซ้ำกับรายการที่มีอยู่แล้ว");
-        await page.getByRole("button", { name: "แก้ไขข้อมูลก่อน" }).click();
-        assert(!(await t.visibleText("รายการนี้อาจซ้ำกับรายการที่มีอยู่แล้ว")), "warning still visible");
+        await t.waitText("รายการนี้อาจซ้ำกับ");
+        await page.getByRole("button", { name: "กลับไปแก้ไข" }).click();
+        assert(!(await t.visibleText("รายการนี้อาจซ้ำกับ")), "warning still visible");
         assert(await saveBtn(page).isVisible(), "save button did not come back");
         assertEq(reqs(state, "POST", "/api/expenses").length, 0, "POSTs after cancel");
         await field(page, F.net).fill("430");
@@ -343,24 +353,24 @@ export const suite = {
       key: "cap-draft-recovery",
       area: "Single capture",
       scenario: "Unsaved draft offered back after reload",
-      steps: "Manual form → type vendor/detail/total → reload → กรอกข้อมูลเอง → banner → กู้คืนข้อมูล",
-      expected: "Banner 'มีข้อมูลที่กรอกค้างไว้' with vendor + amount; restore puts the values back",
+      steps: "Manual form → type vendor/detail/total → reload → กรอกข้อมูลเอง → banner → กู้คืน",
+      expected: "Banner 'พบข้อมูลที่กรอกค้างไว้' with vendor + amount; restore puts the values back",
       async run(t) {
         const { page } = t;
         await openManual(t);
         await field(page, F.supplierTh).fill("ร้านทดสอบดราฟต์");
-        await field(page, F.detail).fill("ทดสอบกู้คืนข้อมูล");
+        await field(page, F.detail).fill("ทดสอบกู้คืน");
         await page.getByRole("switch", { name: "เอกสารนี้มี VAT 7%" }).click();
         await field(page, F.net).fill("2500");
         await page.reload();
         await openManual(t);
-        await t.waitText("มีข้อมูลที่กรอกค้างไว้");
-        assert(await t.visibleText("ร้านทดสอบดราฟต์ · 2,500 บาท"), "banner does not show vendor + amount");
+        await t.waitText("พบข้อมูลที่กรอกค้างไว้");
+        assert(await t.visibleText("(ร้านทดสอบดราฟต์ ฿2,500)"), "banner does not show vendor + amount");
         await t.shot("banner");
-        await page.getByRole("button", { name: "กู้คืนข้อมูล" }).click();
+        await page.getByRole("button", { name: "กู้คืน" }).click();
         assertEq(await field(page, F.supplierTh).inputValue(), "ร้านทดสอบดราฟต์", "restored vendor");
         assertEq(await field(page, F.net).inputValue(), "2,500", "restored total");
-        return "banner showed 'ร้านทดสอบดราฟต์ · 2,500 บาท'; restore refilled the form";
+        return "banner showed '(ร้านทดสอบดราฟต์ ฿2,500)'; restore refilled the form";
       },
     },
     {
@@ -380,12 +390,12 @@ export const suite = {
       async run(t) {
         const { page } = t;
         await openManual(t);
-        await t.waitText("มีข้อมูลที่กรอกค้างไว้");
+        await t.waitText("พบข้อมูลที่กรอกค้างไว้");
         const stored = await page.evaluate((k) => localStorage.getItem(k), DRAFT_KEY);
         await page.reload();
         await openManual(t);
         await page.waitForTimeout(800);
-        const again = await t.visibleText("มีข้อมูลที่กรอกค้างไว้");
+        const again = await t.visibleText("พบข้อมูลที่กรอกค้างไว้");
         assert(stored !== null && again, `draft in localStorage while banner is showing: ${stored === null ? "NO (already deleted)" : "yes"}; banner after second reload: ${again ? "yes" : "NO — draft lost"}`);
         return "draft kept until the user decides";
       },
@@ -451,7 +461,7 @@ export const suite = {
         await field(page, F.beforeVat).fill("500");
         await saveBtn(page).click();
         await t.waitText("บันทึกลง Google Sheet ไม่สำเร็จ — ข้อมูลที่กรอกไว้ยังอยู่ครบ");
-        assert(!(await t.visibleText("บันทึกสำเร็จแล้ว")), "success dialog shown on failure");
+        assert(!(await t.visibleText("บันทึกแล้ว")), "success dialog shown on failure");
         assertEq(await field(page, F.total).inputValue(), "535", "total kept");
         const draft = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), DRAFT_KEY)) ?? "{}");
         assertEq(draft.grandTotal, "535", "draft grandTotal");

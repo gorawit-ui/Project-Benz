@@ -9,7 +9,20 @@ import { CATEGORY_OPTIONS, ACC_NAME_OPTIONS, getAccNameForCategory, matchCategor
 import { requestOcr } from "@/lib/ocrClient";
 import { FILE_TOO_LARGE_MESSAGE, prepareFileForUpload, uploadPlanFor } from "@/lib/imageForOcr";
 import ComboBox from "./ComboBox";
-import { ActionButton, SectionHeading } from "./ui";
+import {
+  ActionButton,
+  DocTypeIcon,
+  FieldRow,
+  Group,
+  GroupTitle,
+  ILLUSTRATION,
+  Icon,
+  Notice,
+  Segmented,
+  buttonClass,
+  rowInputClass,
+} from "./ui";
+import { ShinyText } from "./magic";
 import BilliMascot from "./BilliMascot";
 import OcrProgressOverlay from "./OcrProgressOverlay";
 import SuccessDialog from "./SuccessDialog";
@@ -22,6 +35,9 @@ const DOCUMENT_TYPES: DocumentType[] = [
   "สลิป Grab",
 ];
 
+/** Rows whose value starts mid-row (฿ sign / document icon), as in the design: fixed label column. */
+const SPLIT_ROW = "[&_label]:w-[42%]";
+
 const VAT_RATE = 0.07;
 // Fallback only — the real threshold always comes from
 // /api/expenses/petty-cash-status (lib/pettyCash.ts is the source of truth).
@@ -33,6 +49,11 @@ function round2(n: number): number {
 
 function formatBaht(n: number): string {
   return n.toLocaleString("th-TH", { maximumFractionDigits: 0 });
+}
+
+/** "285" -> "285.00" for the save bar and success dialog totals. */
+function formatAmount2(n: number): string {
+  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** Money inputs store a plain numeric string (no commas) in state — this only formats it for display, e.g. "8000" -> "8,000". */
@@ -122,13 +143,19 @@ type OcrMessage = { type: "success" | "warning" | "error"; text: string };
 export default function ExpenseForm({
   recordedByName,
   initialFile = null,
+  onNextBill,
 }: {
   recordedByName: string;
   /** Pre-selected from the capture step (CaptureFlow) — OCR runs on it automatically once, on mount. */
   initialFile?: File | null;
+  /** "บันทึกบิลถัดไป" in the success dialog; without it the dialog just closes onto the reset form. */
+  onNextBill?: () => void;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
+  // What the success dialog shows ("GM-0042 · ฿285.00", status) — read from
+  // the POST answer before the form resets.
+  const [savedSummary, setSavedSummary] = useState<{ id: string; total: number; status: string } | null>(null);
   // A draft recovered from a previous session, offered rather than applied —
   // see the DRAFT_KEY block below.
   const [recoverableDraft, setRecoverableDraft] = useState<FormState | null>(null);
@@ -439,7 +466,13 @@ export default function ExpenseForm({
         throw new Error(err.error || "บันทึกรายการไม่สำเร็จ");
       }
 
-      setMessage({ type: "success", text: "บันทึกรายการเรียบร้อยแล้ว 🎉 ส่งเข้ารอตรวจให้เลย" });
+      const saved = (await res.json().catch(() => null)) as { row?: Partial<ExpenseRow> } | null;
+      setSavedSummary({
+        id: saved?.row?.id ?? "",
+        total: Number(form.grandTotal) || 0,
+        status: saved?.row?.status || "รอตรวจ",
+      });
+      setMessage({ type: "success", text: "บันทึกรายการเรียบร้อยแล้ว ส่งเข้ารอตรวจให้เลย" });
       setShowSuccessDialog(true);
       // Only now is the draft safe to drop — a failed submit above keeps it.
       try {
@@ -465,7 +498,7 @@ export default function ExpenseForm({
         text:
           err instanceof Error && err.message && !(err instanceof TypeError) // TypeError = fetch never reached the server
             ? `${err.message} — ข้อมูลที่กรอกไว้ยังอยู่ครบ`
-            : "อุ๊ปส์ ส่งข้อมูลไม่สำเร็จ 😅 — เช็คอินเทอร์เน็ตแล้วกดบันทึกอีกทีนะ ข้อมูลที่กรอกไว้ยังอยู่ครบ",
+            : "อุ๊ปส์ ส่งข้อมูลไม่สำเร็จ — เช็คอินเทอร์เน็ตแล้วกดบันทึกอีกทีนะ ข้อมูลที่กรอกไว้ยังอยู่ครบ",
       });
     } finally {
       setSubmitting(false);
@@ -558,306 +591,89 @@ export default function ExpenseForm({
     }
   }, [form, draftChecked, recoverableDraft, draftKey]);
 
-  const inputClass =
-    "mt-1.5 min-h-11 w-full rounded-xl border border-[var(--line-strong)] bg-white px-3 py-2.5 text-sm text-[var(--ink)] outline-none transition placeholder:text-zinc-400 focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)]";
-  const labelClass = "block text-sm font-medium text-[var(--ink)]";
+
+  const totalNumber = Number(form.grandTotal) || 0;
+  // Over the monthly petty-cash limit with this bill (screen 21). Display
+  // only — the classification itself stays in refreshPettyCashClassification.
+  const pettyRemaining = pettyCashContext ? Math.max(pettyCashContext.threshold - pettyCashContext.usedThisMonth, 0) : 0;
+  const overPettyLimit =
+    pettyCashContext !== null && totalNumber > 0 && pettyCashContext.usedThisMonth + totalNumber > pettyCashContext.threshold;
+  const moneyInputClass = `${rowInputClass} max-w-[70%] tabular-nums`;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-7 rounded-2xl border border-[var(--line)] bg-white p-4 shadow-[var(--shadow-card)] sm:p-7">
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
-        <p className="text-sm font-medium text-[var(--ink)]">ตรวจข้อมูลทีละส่วน</p>
-        <p className="text-xs text-[var(--muted)]">บันทึกโดย {recordedByName}</p>
-      </div>
+    <form
+      onSubmit={handleSubmit}
+      className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-[18px]"
+    >
+      {/* While the floating Billi (ReportBugButton) sits bottom-right on
+          phones, keep the save bar's controls clear of it. Keyed on the
+          button itself so the gap disappears if Billi moves elsewhere. */}
+      <style>{`@media (max-width: 767px) { body:has(button.fixed[aria-label="ติดต่อเบนซ์เพื่อแจ้งปัญหา"]) .expense-dock-inner { margin-right: 4.5rem; } }`}</style>
 
-      {/* Unsent work from a previous visit. Restoring is the user's call —
-          applying it automatically could clobber a form already in progress. */}
-      {recoverableDraft && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm font-medium text-amber-900">มีข้อมูลที่กรอกค้างไว้</p>
-          <p className="mt-0.5 text-xs text-amber-800">
-            {recoverableDraft.supplierNameTh || recoverableDraft.expenseDetail || "รายการที่ยังไม่ได้บันทึก"}
-            {recoverableDraft.grandTotal ? ` · ${formatMoneyDisplay(recoverableDraft.grandTotal)} บาท` : ""}
-            {" — กู้คืนมาแก้ต่อได้ (รูปบิลต้องแนบใหม่)"}
-          </p>
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setForm(recoverableDraft);
-                setRecoverableDraft(null);
-                setFundTypeTouched(true); // a restored fund type is a real choice, don't re-classify over it
-              }}
-              className="flex-1 rounded-md bg-amber-700 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-800 sm:flex-none"
-            >
-              กู้คืนข้อมูล
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRecoverableDraft(null);
-                try {
-                  window.localStorage.removeItem(draftKey);
-                } catch {
-                  // ignore
-                }
-              }}
-              className="flex-1 rounded-md border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 sm:flex-none"
-            >
-              ทิ้งไป
-            </button>
-          </div>
-        </div>
-      )}
-
-      <section>
-        <SectionHeading number="1" title="ประเภทและหมวดหมู่" description="ระบบอาจเติมส่วนนี้จากใบเสร็จ กรุณาตรวจสอบก่อนบันทึก" />
-      <div>
-        <label className={labelClass} id="f-fund-type-label">ประเภทเงิน</label>
-        <div className="mt-1 flex gap-2" role="group" aria-labelledby="f-fund-type-label">
-          {(["เงินสดย่อย", "เงินทดรองจ่าย"] as FundType[]).map((option) => (
-            <button
-              type="button"
-              key={option}
-              onClick={() => {
-                set("fundType", option);
-                setFundTypeTouched(true);
-              }}
-              className={`flex-1 rounded-md border px-3 py-2 text-sm font-medium transition-all duration-150 active:scale-95 ${
-                form.fundType === option
-                  ? "border-emerald-700 bg-emerald-700 text-white"
-                  : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 active:bg-zinc-100"
-              }`}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-        {pettyCashContext && (
-          <p className="mt-1.5 text-xs text-zinc-500">
-            ใช้เงินสดย่อยไปแล้ว ฿{formatBaht(pettyCashContext.usedThisMonth)} เดือนนี้ (เหลือ ฿
-            {formatBaht(Math.max(pettyCashContext.threshold - pettyCashContext.usedThisMonth, 0))}) — เลือกได้เองหากต้องการเปลี่ยน
-          </p>
-        )}
-      </div>
-
-      {/* 2-up until lg: at the sm breakpoint a third of the row is only
-          ~186px, which wrapped "หมวดหมู่" labels to eight lines. */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <label className={labelClass} htmlFor="f-doc-type">ประเภทเอกสาร</label>
-          <select id="f-doc-type"
-            className={inputClass}
-            value={form.documentType}
-            onChange={(e) => set("documentType", e.target.value as DocumentType)}
-          >
-            {DOCUMENT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className={labelClass} htmlFor="odoo-category">
-            หมวดหมู่ (ตาม Odoo)
-          </label>
-          <ComboBox
-            id="odoo-category"
-            className={inputClass}
-            options={CATEGORY_OPTIONS}
-            value={form.odooCategory}
-            onChange={(value) => {
-              set("odooCategory", value);
-              setCategorySuggestedByAi(false); // the user is reviewing it now, however briefly
-              // Category and acc name always pair together — picking a
-              // known category (from the dropdown, or auto-matched) fills
-              // in its acc name too; accName still stays freely editable.
-              const pairedAccName = getAccNameForCategory(value);
-              if (pairedAccName) set("accName", pairedAccName);
-            }}
-            placeholder="พิมพ์เพื่อค้นหา เช่น เดินทาง, อาหาร"
-            required
-          />
-        </div>
-
-        <div>
-          <label className={labelClass} htmlFor="acc-name">
-            ชื่อบัญชี (Acc name)
-          </label>
-          <ComboBox
-            id="acc-name"
-            className={inputClass}
-            options={ACC_NAME_OPTIONS}
-            value={form.accName}
-            onChange={(value) => {
-              set("accName", value);
-              setCategorySuggestedByAi(false);
-            }}
-            placeholder="พิมพ์เพื่อค้นหา เช่น สวัสดิการ, ไฟฟ้า"
-          />
-        </div>
-      </div>
-
-      {categorySuggestedByAi && (
-        <p className="mt-4 w-full rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-          🤖 หมวดหมู่และชื่อบัญชีนี้ระบบแนะนำให้อัตโนมัติจากใบเสร็จ ลองเช็กอีกครั้งให้ชัวร์ก่อนบันทึกนะ
-        </p>
-      )}
-
-      </section>
-
-      <section className="border-t border-[var(--line)] pt-6">
-      <SectionHeading number="2" title="ข้อมูลผู้ขายและเอกสาร" description="กรอกข้อมูลสำคัญบนใบเสร็จให้ครบ" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label className={labelClass} htmlFor="f-supplier-th">ชื่อซัพพลายเออร์ (ไทย)</label>
-          <input id="f-supplier-th"
-            className={inputClass}
-            value={form.supplierNameTh}
-            onChange={(e) => set("supplierNameTh", e.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="f-supplier-en">ชื่อซัพพลายเออร์ (English)</label>
-          <input id="f-supplier-en"
-            className={inputClass}
-            value={form.supplierNameEn}
-            onChange={(e) => set("supplierNameEn", e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className={labelClass} htmlFor="f-detail">รายละเอียดค่าใช้จ่าย</label>
-        <textarea id="f-detail"
-          className={inputClass}
-          rows={2}
-          value={form.expenseDetail}
-          onChange={(e) => set("expenseDetail", e.target.value)}
-          required
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label className={labelClass} htmlFor="f-bill-date">วันที่ในบิล</label>
-          <input id="f-bill-date"
-            type="date"
-            className={inputClass}
-            value={form.billDate}
-            onChange={(e) => set("billDate", e.target.value)}
-            onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)}
-            required
-          />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="f-doc-no">เลขที่เอกสาร</label>
-          <input id="f-doc-no"
-            className={inputClass}
-            value={form.documentNumber}
-            onChange={(e) => set("documentNumber", e.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <label className={labelClass} htmlFor="f-po">เลขที่ PO (ถ้ามี)</label>
-          <input id="f-po" className={inputClass} value={form.poNumber} onChange={(e) => set("poNumber", e.target.value)} />
-        </div>
-      </div>
-
-      </section>
-
-      <section className="border-t border-[var(--line)] pt-6">
-      <SectionHeading number="3" title="ยอดค่าใช้จ่าย" description={form.hasVat ? "ยอดก่อน VAT จะคำนวณ VAT และยอดรวมให้อัตโนมัติ" : "เอกสารนี้แสดงยอดสุทธิเพียงยอดเดียว"} />
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5">
-        <div>
-          <p className="text-sm font-semibold text-[var(--ink)]">เอกสารนี้มี VAT 7%</p>
-          <p className="mt-0.5 text-xs text-[var(--muted)]">ปิดได้หากบิลแสดงเพียงยอดสุทธิ</p>
-        </div>
-        <button type="button" role="switch" aria-checked={form.hasVat} aria-label="เอกสารนี้มี VAT 7%" onClick={() => setVatEnabled(!form.hasVat)} className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${form.hasVat ? "bg-[var(--brand)]" : "bg-zinc-300"}`}>
-          <span className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${form.hasVat ? "translate-x-5" : "translate-x-0"}`} />
-        </button>
-      </div>
-      {form.hasVat ? (
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div>
-            <label className={labelClass} htmlFor="f-before-vat">จำนวนเงินก่อน VAT</label>
-            <input id="f-before-vat" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.amountBeforeVat)} onChange={(e) => handleAmountBeforeVatChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="f-vat">VAT 7%</label>
-            <input id="f-vat" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.vatAmount)} onChange={(e) => set("vatAmount", parseMoneyInput(e.target.value))} required />
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="f-total">ยอดรวม (Grand Total)</label>
-            <input id="f-total" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
-          </div>
-        </div>
-      ) : (
-        <div className="mt-4">
-          <label className={labelClass} htmlFor="f-net-total">ยอดสุทธิ / ยอดรวม</label>
-          <input id="f-net-total" type="text" inputMode="decimal" className={inputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
-          <p className="mt-1.5 text-xs text-[var(--muted)]">ระบบจะบันทึกยอดก่อน VAT เท่ากับยอดสุทธิ และ VAT เป็น 0 บาท</p>
-        </div>
-      )}
-
-      </section>
-
-      <section className="border-t border-[var(--line)] pt-6">
-        <SectionHeading number="4" title="ใบเสร็จ" description="ถ่ายใหม่หรือเปลี่ยนไฟล์ได้ ข้อมูลที่กรอกไว้จะไม่หาย" />
-        <label className={labelClass}>รูปถ่ายใบเสร็จ</label>
-        <p className="mt-1 text-xs text-zinc-500">
-          ถ่ายรูปหรือแนบไฟล์ใบเสร็จ ระบบจะอ่านและเติมข้อมูลในฟอร์มให้อัตโนมัติ (ตรวจสอบและแก้ไขได้ก่อนบันทึก)
-        </p>
-
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-          <ActionButton
-            type="button"
-            onClick={() => cameraInputRef.current?.click()}
-            className="flex-1"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M4 8a2 2 0 0 1 2-2h1.2a2 2 0 0 0 1.66-.9l.6-.9A2 2 0 0 1 11.1 3h1.8a2 2 0 0 1 1.64.87l.6.9a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z" />
-              <circle cx="12" cy="13" r="3.6" />
-            </svg>
-            ถ่ายรูปใบเสร็จ
-          </ActionButton>
-
-          <ActionButton
-            variant="secondary"
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex-1 border-dashed"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-              <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" />
-              <path d="M9 15l1.5-2 1.5 1.8L14 12l3 4" />
-              <circle cx="9.5" cy="10.5" r="1" />
-            </svg>
-            แนบไฟล์
-          </ActionButton>
-        </div>
+      {/* ------------------------------------------------ receipt (left on desktop) */}
+      <div className="min-w-0 md:sticky md:top-[132px]">
+        <Group className="!px-[15px] !py-3">
+          <h2 className="text-[18px] font-bold text-[var(--ink)]">ใบเสร็จ</h2>
+          {receiptFile ? (
+            <>
+              <div className="mt-2 hidden rounded-[14px] bg-[#EFF4F6] p-2.5 md:block">
+                {receiptPreviewUrl ? (
+                  // A local blob preview is intentionally not optimized by next/image.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={receiptPreviewUrl} alt="ตัวอย่างใบเสร็จที่แนบ" className="mx-auto max-h-[280px] w-auto max-w-full object-contain" />
+                ) : (
+                  <div className="grid h-40 place-items-center text-[var(--brand-deep)]">
+                    <Icon name="pdf" size={44} title="ไฟล์ PDF" />
+                  </div>
+                )}
+              </div>
+              <div className="mt-1 flex min-w-0 items-center gap-2.5">
+                <div className="grid h-[59px] w-[53px] shrink-0 place-items-center overflow-hidden rounded-[10px] bg-[#F0F5F7] md:hidden">
+                  {receiptPreviewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={receiptPreviewUrl} alt="" className="h-full w-full object-contain" />
+                  ) : (
+                    <span className="text-[12px] font-bold text-[var(--brand-deep)]">PDF</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="break-all text-[15px] font-bold text-[var(--ink)]">{receiptFile.name}</p>
+                  {receiptPreviewUrl && (
+                    <a href={receiptPreviewUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "md", "-ml-1 !justify-start !px-1")}>
+                      <Icon name="image" size={20} />
+                      เปิดใบเสร็จ
+                    </a>
+                  )}
+                </div>
+              </div>
+              {ocrLoading && (
+                <p className="mt-1 text-[13px] text-[var(--muted)]">
+                  <ShinyText>กำลังอ่านบิล…</ShinyText>
+                </p>
+              )}
+              {ocrMessage?.type === "success" && !ocrLoading && (
+                <p className="mt-1 flex items-start gap-1.5 text-[13px] font-bold text-[var(--done)]">
+                  <Icon name="check" size={16} className="mt-0.5" />
+                  {ocrMessage.text}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="mt-1 flex items-center gap-2">
+              <BilliMascot mood="idle" size="sm" decorative className="!w-14 max-md:!hidden" />
+              <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
+                <button type="button" onClick={() => cameraInputRef.current?.click()} className={buttonClass("ghost", "md", "!px-2")}>
+                  <Icon name="camera" size={20} />
+                  ถ่ายรูปใบเสร็จ
+                </button>
+                <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("ghost", "md", "!px-2")}>
+                  <Icon name="attach" size={20} />
+                  แนบไฟล์
+                </button>
+              </div>
+            </div>
+          )}
+        </Group>
 
         {/* Rear-camera-first on mobile: accept + capture opens the camera directly. */}
         <input
@@ -876,105 +692,346 @@ export default function ExpenseForm({
           className="hidden"
           onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
         />
+      </div>
 
-        {receiptFile && (
-          <div className="mt-3 flex items-center gap-3 overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)] p-3">
-            {receiptPreviewUrl ? (
-              // A local blob preview is intentionally not optimized by next/image.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={receiptPreviewUrl} alt="ตัวอย่างใบเสร็จที่แนบ" className="h-20 w-16 shrink-0 rounded-lg border border-[var(--line)] bg-white object-cover" />
-            ) : (
-              <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border border-[var(--line)] bg-white text-xs font-bold text-[var(--brand)]">PDF</div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-[var(--ink)]">{receiptFile.name}</p>
-              <p className="mt-1 text-xs text-[var(--muted)]">{ocrLoading ? "กำลังอ่านข้อมูลด้วย OCR..." : "พร้อมแนบกับรายการ"}</p>
-              {ocrLoading && <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--line)]"><div className="h-full w-2/3 animate-pulse rounded-full bg-[var(--brand)]" /></div>}
-            </div>
-            {ocrLoading && <BilliMascot mood="scan" size="sm" className="-mr-1" />}
-          </div>
+      {/* ------------------------------------------------ fields (right on desktop) */}
+      <div className="grid min-w-0 gap-3">
+        {message && (
+          <Notice tone={message.type === "success" ? "success" : "error"} role={message.type === "error" ? "alert" : "status"}>
+            {message.text}
+          </Notice>
         )}
 
-        {ocrMessage && (
-          <div
-            className={`mt-2 rounded-md px-3 py-2 text-xs ${
-              ocrMessage.type === "success"
-                ? "bg-emerald-50 text-emerald-800"
-                : ocrMessage.type === "warning"
-                  ? "bg-amber-50 text-amber-800"
-                  : "bg-red-50 text-red-700"
-            }`}
+        {/* Unsent work from a previous visit. Restoring is the user's call —
+            applying it automatically could clobber a form already in progress. */}
+        {recoverableDraft && (
+          <Notice
+            tone="warn"
+            title={`พบข้อมูลที่กรอกค้างไว้ (${recoverableDraft.supplierNameTh || recoverableDraft.expenseDetail || "รายการที่ยังไม่ได้บันทึก"}${
+              recoverableDraft.grandTotal ? ` ฿${formatMoneyDisplay(recoverableDraft.grandTotal)}` : ""
+            })`}
+            action={
+              <div className="grid grid-cols-2 gap-2">
+                <ActionButton
+                  type="button"
+                  size="lg"
+                  onClick={() => {
+                    setForm(recoverableDraft);
+                    setRecoverableDraft(null);
+                    setFundTypeTouched(true); // a restored fund type is a real choice, don't re-classify over it
+                  }}
+                >
+                  กู้คืน
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  size="lg"
+                  variant="ghost"
+                  onClick={() => {
+                    setRecoverableDraft(null);
+                    try {
+                      window.localStorage.removeItem(draftKey);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                >
+                  ทิ้งไป
+                </ActionButton>
+              </div>
+            }
           >
-            <p>{ocrMessage.text}</p>
-            {/* Gemini's busiest failures are transient, so the file is still
-                attached and worth another go — without this the only way to
-                retry was to re-pick the file. */}
-            {ocrMessage.type !== "success" && receiptFile && !ocrLoading && (
-              <button
-                type="button"
-                onClick={() => void runOcr(receiptFile)}
-                className="mt-2 rounded-md border border-current px-2.5 py-1 font-semibold hover:bg-white/60"
-              >
-                อ่านใหม่อีกครั้ง
-              </button>
+            กู้คืนมาแก้ต่อได้ (รูปบิลต้องแนบใหม่)
+          </Notice>
+        )}
+
+        {ocrMessage && ocrMessage.type !== "success" && (
+          <Notice
+            tone={ocrMessage.type === "warning" ? "warn" : "error"}
+            role={ocrMessage.type === "error" ? "alert" : undefined}
+            action={
+              // Gemini's busiest failures are transient, so the file is still
+              // attached and worth another go — without this the only way to
+              // retry was to re-pick the file.
+              receiptFile && !ocrLoading ? (
+                <button type="button" onClick={() => void runOcr(receiptFile)} className={buttonClass("ghost", "md", "!text-[var(--ink)]")}>
+                  <Icon name="refresh" size={19} />
+                  อ่านใหม่อีกครั้ง
+                </button>
+              ) : undefined
+            }
+          >
+            {ocrMessage.text}
+          </Notice>
+        )}
+
+        {overPettyLimit && (
+          <Notice tone="warn" title="รายการนี้เกินวงเงินเงินสดย่อย" illustration={ILLUSTRATION.overLimit}>
+            ยอด ฿{formatBaht(totalNumber)} สูงกว่าวงเงินคงเหลือ ฿{formatBaht(pettyRemaining)}
+            {form.fundType === "เงินทดรองจ่าย"
+              ? fundTypeTouched
+                ? ""
+                : " ระบบเลือกเงินทดรองจ่ายให้อัตโนมัติ"
+              : " เปลี่ยนเป็นเงินทดรองจ่ายได้ที่ประเภทเงิน"}
+          </Notice>
+        )}
+
+        {categorySuggestedByAi && <Notice tone="info">หมวดหมู่นี้ระบบแนะนำให้ ลองเช็กอีกครั้ง</Notice>}
+
+        {/* ---------------- 1 ประเภทเงินและหมวดหมู่ */}
+        <Group className="!px-[15px] !pb-2.5 !pt-3">
+          <GroupTitle number="1" title="ประเภทเงินและหมวดหมู่" />
+          <div className="pb-1 pt-1">
+            <p id="f-fund-type-label" className="mb-1.5 text-[13px] font-bold text-[var(--ink)]">
+              ประเภทเงิน
+            </p>
+            <Segmented<FundType>
+              labelledBy="f-fund-type-label"
+              value={form.fundType}
+              options={[
+                { value: "เงินสดย่อย", label: "เงินสดย่อย" },
+                { value: "เงินทดรองจ่าย", label: "เงินทดรองจ่าย" },
+              ]}
+              onChange={(option) => {
+                set("fundType", option);
+                setFundTypeTouched(true);
+              }}
+            />
+            {pettyCashContext && (
+              <p className="mt-1.5 text-[13px] text-[var(--muted)]">
+                ใช้เงินสดย่อยไปแล้ว <strong className="text-[var(--ink)]">฿{formatBaht(pettyCashContext.usedThisMonth)}</strong> เดือนนี้ (เหลือ{" "}
+                <strong className="text-[var(--ink)]">฿{formatBaht(pettyRemaining)}</strong>)
+              </p>
             )}
           </div>
+
+          <FieldRow label="หมวดหมู่ (ตาม Odoo)" htmlFor="odoo-category" className="relative">
+            <ComboBox
+              id="odoo-category"
+              options={CATEGORY_OPTIONS}
+              value={form.odooCategory}
+              onChange={(value) => {
+                set("odooCategory", value);
+                setCategorySuggestedByAi(false); // the user is reviewing it now, however briefly
+                // Category and acc name always pair together — picking a
+                // known category (from the dropdown, or auto-matched) fills
+                // in its acc name too; accName still stays freely editable.
+                const pairedAccName = getAccNameForCategory(value);
+                if (pairedAccName) set("accName", pairedAccName);
+              }}
+              placeholder="พิมพ์เพื่อค้นหา เช่น เดินทาง, อาหาร"
+              required
+              picker={{ title: "เลือกหมวดหมู่", searchLabel: "ค้นหาหมวดหมู่", emptyLabel: "เลือกหมวดหมู่", categoryIcons: true }}
+            />
+          </FieldRow>
+
+          <FieldRow label="ประเภทเอกสาร" htmlFor="f-doc-type" className={SPLIT_ROW}>
+            <div className="flex w-full min-w-0 items-center justify-between gap-2">
+              <DocTypeIcon type={form.documentType} className="text-[var(--ink)]" />
+              <select
+                id="f-doc-type"
+                className={`${rowInputClass} flex-1 [text-align-last:right]`}
+                value={form.documentType}
+                onChange={(e) => set("documentType", e.target.value as DocumentType)}
+              >
+                {DOCUMENT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </FieldRow>
+
+          <FieldRow label="ชื่อบัญชี (Acc name)" htmlFor="acc-name" className="relative">
+            <ComboBox
+              id="acc-name"
+              options={ACC_NAME_OPTIONS}
+              value={form.accName}
+              onChange={(value) => {
+                set("accName", value);
+                setCategorySuggestedByAi(false);
+              }}
+              placeholder="พิมพ์เพื่อค้นหา เช่น สวัสดิการ, ไฟฟ้า"
+              picker={{ title: "เลือกชื่อบัญชี", searchLabel: "ค้นหาชื่อบัญชี", emptyLabel: "ค้นหาชื่อบัญชี", icon: "search" }}
+            />
+          </FieldRow>
+        </Group>
+
+        {/* ---------------- 2 ผู้ขายและเอกสาร */}
+        <Group className="!px-[15px] !pb-2.5 !pt-3">
+          {/* "ข้อมูล" is kept for screen readers (and existing page checks) without changing the design's heading. */}
+          <GroupTitle
+            number="2"
+            title={
+              <>
+                <span className="sr-only">ข้อมูล</span>ผู้ขายและเอกสาร
+              </>
+            }
+          />
+          <FieldRow label="ชื่อซัพพลายเออร์ (ไทย)" htmlFor="f-supplier-th">
+            <input id="f-supplier-th" className={rowInputClass} value={form.supplierNameTh} onChange={(e) => set("supplierNameTh", e.target.value)} required />
+          </FieldRow>
+          <FieldRow label="ชื่อซัพพลายเออร์ (English)" htmlFor="f-supplier-en">
+            <input id="f-supplier-en" className={rowInputClass} value={form.supplierNameEn} onChange={(e) => set("supplierNameEn", e.target.value)} />
+          </FieldRow>
+          <FieldRow label="รายละเอียดค่าใช้จ่าย" htmlFor="f-detail" stacked>
+            <textarea
+              id="f-detail"
+              className={`${rowInputClass} min-h-[60px] resize-y !text-left`}
+              rows={2}
+              value={form.expenseDetail}
+              onChange={(e) => set("expenseDetail", e.target.value)}
+              required
+            />
+          </FieldRow>
+          <FieldRow label="วันที่ในบิล" htmlFor="f-bill-date">
+            <input
+              id="f-bill-date"
+              type="date"
+              className={`${rowInputClass} tabular-nums [&::-webkit-datetime-edit]:block`}
+              value={form.billDate}
+              onChange={(e) => set("billDate", e.target.value)}
+              onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)}
+              required
+            />
+          </FieldRow>
+          <FieldRow label="เลขที่เอกสาร" htmlFor="f-doc-no">
+            <input id="f-doc-no" className={rowInputClass} value={form.documentNumber} onChange={(e) => set("documentNumber", e.target.value)} required />
+          </FieldRow>
+          <FieldRow label="เลขที่ PO (ถ้ามี)" htmlFor="f-po">
+            <input id="f-po" className={rowInputClass} value={form.poNumber} onChange={(e) => set("poNumber", e.target.value)} />
+          </FieldRow>
+        </Group>
+
+        {/* ---------------- 3 ยอดเงิน */}
+        <Group className="!px-[15px] !pb-2.5 !pt-3">
+          <GroupTitle number="3" title="ยอดเงิน" />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={form.hasVat}
+            aria-label="เอกสารนี้มี VAT 7%"
+            onClick={() => setVatEnabled(!form.hasVat)}
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-[10px] text-left text-[13px] font-bold text-[var(--ink)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--brand)]"
+          >
+            <span
+              aria-hidden="true"
+              className={`grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[5px] border-2 transition-colors duration-150 ${
+                form.hasVat ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-[var(--field-line)] bg-white"
+              }`}
+            >
+              {form.hasVat && <Icon name="check" size={16} />}
+            </span>
+            เอกสารนี้มี VAT 7%
+          </button>
+          {form.hasVat ? (
+            <>
+              <FieldRow label="ก่อน VAT" htmlFor="f-before-vat" className={SPLIT_ROW}>
+                <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                  <span aria-hidden="true" className="text-[16px] font-bold text-[var(--ink)]">฿</span>
+                  <input id="f-before-vat" type="text" inputMode="decimal" placeholder="0.00" className={moneyInputClass} value={formatMoneyDisplay(form.amountBeforeVat)} onChange={(e) => handleAmountBeforeVatChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
+                </div>
+              </FieldRow>
+              <FieldRow label="VAT 7%" htmlFor="f-vat" className={SPLIT_ROW}>
+                <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                  <span aria-hidden="true" className="text-[16px] font-bold text-[var(--ink)]">฿</span>
+                  <input id="f-vat" type="text" inputMode="decimal" placeholder="0.00" className={moneyInputClass} value={formatMoneyDisplay(form.vatAmount)} onChange={(e) => set("vatAmount", parseMoneyInput(e.target.value))} required />
+                </div>
+              </FieldRow>
+              <FieldRow label="ยอดรวม" htmlFor="f-total" className={SPLIT_ROW}>
+                <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                  <span aria-hidden="true" className="text-[16px] font-bold text-[var(--ink)]">฿</span>
+                  <input id="f-total" type="text" inputMode="decimal" placeholder="0.00" className={moneyInputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
+                </div>
+              </FieldRow>
+            </>
+          ) : (
+            <FieldRow label="ยอดสุทธิ / ยอดรวม" htmlFor="f-net-total" className={SPLIT_ROW} hint="ระบบจะบันทึกยอดก่อน VAT เท่ากับยอดสุทธิ และ VAT เป็น 0 บาท">
+              <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                <span aria-hidden="true" className="text-[16px] font-bold text-[var(--ink)]">฿</span>
+                <input id="f-net-total" type="text" inputMode="decimal" placeholder="0.00" className={moneyInputClass} value={formatMoneyDisplay(form.grandTotal)} onChange={(e) => handleGrandTotalChange(parseMoneyInput(e.target.value))} onBlur={() => void refreshPettyCashClassification(form.billDate, form.grandTotal)} required />
+              </div>
+            </FieldRow>
+          )}
+        </Group>
+
+        {/* Re-take or swap the photo — typed data stays (screen 19). */}
+        {receiptFile && (
+          <div className="flex items-center justify-between gap-3 md:justify-around">
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              className="group flex min-h-[58px] items-center gap-3 rounded-[14px] text-[13px] font-bold text-[var(--brand-deep)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--brand)] active:scale-[.97] md:min-h-11 md:gap-2 md:px-3 md:text-[15px] md:hover:bg-[var(--mint)]"
+            >
+              <span className="order-2 grid h-[54px] w-[54px] shrink-0 place-items-center rounded-full bg-[var(--brand)] text-white shadow-[0_5px_12px_#17473735] group-hover:bg-[var(--brand-deep)] md:order-1 md:h-auto md:w-auto md:bg-transparent md:text-[var(--brand-deep)] md:shadow-none md:group-hover:bg-transparent">
+                <Icon name="camera" size={24} className="md:!h-5 md:!w-5" />
+              </span>
+              <span className="order-1 md:order-2">ถ่ายรูปใหม่</span>
+            </button>
+            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("ghost", "md")}>
+              <Icon name="attach" size={20} />
+              แนบไฟล์ใหม่
+            </button>
+          </div>
         )}
-      </section>
 
-      {message && (
-        <p
-          className={`rounded-md px-3 py-2 text-sm ${
-            message.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"
-          }`}
-        >
-          {message.text}
-        </p>
-      )}
-
-      {duplicateMatch && (
-        <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          <p className="font-semibold">รายการนี้อาจซ้ำกับรายการที่มีอยู่แล้ว — กรุณาตรวจสอบก่อนบันทึกต่อ</p>
-          <p className="mt-1">
-            {duplicateMatch.id} — {duplicateMatch.supplierNameTh || duplicateMatch.supplierNameEn} ฿
-            {formatBaht(duplicateMatch.grandTotal)} วันที่ {duplicateMatch.billDate} (สถานะ: {duplicateMatch.status})
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={() => void confirmDuplicateAndSubmit()}
-              disabled={submitting}
-              className="flex-1 rounded-md bg-red-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              ยืนยันบันทึกต่อแม้จะซ้ำ
-            </button>
-            <button
-              type="button"
-              onClick={cancelDuplicateWarning}
-              disabled={submitting}
-              className="flex-1 rounded-md border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
-            >
-              แก้ไขข้อมูลก่อน
-            </button>
+        {/* ------------------------------------------------ save bar: sticky above the phone tab bar */}
+        <div className="sticky bottom-[calc(61px+max(env(safe-area-inset-bottom),0.25rem))] z-20 -mx-4 border-t border-[var(--line)] bg-[var(--surface-raised)] px-4 pb-2 pt-[7px] sm:-mx-5 sm:px-5 md:bottom-4 md:mx-0 md:rounded-[16px] md:border-t-0 md:bg-[var(--surface)] md:px-3 md:py-2.5">
+          <div className="expense-dock-inner">
+            {duplicateMatch ? (
+              <div className="grid gap-2">
+                <Notice
+                  tone="warn"
+                  role="alert"
+                  title={`รายการนี้อาจซ้ำกับ ${duplicateMatch.id} (ร้าน ยอด และวันที่เดียวกัน)`}
+                  illustration={ILLUSTRATION.duplicate}
+                >
+                  {duplicateMatch.supplierNameTh || duplicateMatch.supplierNameEn} · ฿{formatBaht(duplicateMatch.grandTotal)} · {duplicateMatch.billDate}
+                </Notice>
+                <div className="grid gap-1 md:flex md:justify-end md:gap-2">
+                  <ActionButton type="button" size="lg" onClick={() => void confirmDuplicateAndSubmit()} disabled={submitting} className="w-full md:w-auto">
+                    {submitting ? "กำลังบันทึก..." : "ยืนยันบันทึก (ไม่ซ้ำ)"}
+                  </ActionButton>
+                  <ActionButton type="button" variant="ghost" size="lg" onClick={cancelDuplicateWarning} disabled={submitting} className="w-full md:w-auto">
+                    กลับไปแก้ไข
+                  </ActionButton>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-1.5 md:flex md:items-center md:justify-between md:gap-4">
+                <div className="grid min-h-[54px] content-center">
+                  <span className="text-[13px] text-[var(--muted)]">ยอดรวม</span>
+                  <strong className="text-[31px] font-bold leading-[1.14] text-[var(--brand-deep)] tabular-nums">฿{formatAmount2(totalNumber)}</strong>
+                </div>
+                <ActionButton type="submit" size="lg" disabled={submitting || checkingDuplicate} className="w-full md:w-auto md:min-w-[150px]">
+                  {submitting ? "กำลังบันทึก..." : checkingDuplicate ? "กำลังตรวจสอบรายการซ้ำ..." : "บันทึกรายการ"}
+                </ActionButton>
+              </div>
+            )}
           </div>
         </div>
-      )}
-
-      {!duplicateMatch && (
-        <ActionButton
-          type="submit"
-          disabled={submitting || checkingDuplicate}
-          className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 w-[calc(100%-4.5rem)] shadow-lg sm:w-full shadow-emerald-950/10 sm:static sm:shadow-none"
-        >
-          {submitting ? "กำลังบันทึก..." : checkingDuplicate ? "กำลังตรวจสอบรายการซ้ำ..." : "บันทึกรายการ (รอตรวจ)"}
-        </ActionButton>
-      )}
+      </div>
 
       {showSuccessDialog && (
         <SuccessDialog
-          detail="บันทึกรายการลง Google Sheet แล้ว และส่งเข้ารอตรวจเรียบร้อย"
-          primaryLabel="ไปที่ Dashboard"
-          onPrimary={() => router.push("/dashboard")}
+          title="บันทึกแล้ว"
+          summary={
+            savedSummary ? (
+              <>
+                {savedSummary.id && `${savedSummary.id} · `}
+                <strong>฿{formatAmount2(savedSummary.total)}</strong>
+              </>
+            ) : undefined
+          }
+          status={savedSummary?.status ?? "รอตรวจ"}
+          primaryLabel="บันทึกบิลถัดไป"
+          onPrimary={() => {
+            setShowSuccessDialog(false);
+            onNextBill?.();
+          }}
+          secondaryLabel="ไปหน้าภาพรวม"
+          onSecondary={() => router.push("/dashboard")}
           onClose={() => setShowSuccessDialog(false)}
         />
       )}
@@ -982,10 +1039,7 @@ export default function ExpenseForm({
       {/* Same overlay the multi-file flow uses — one receipt used to get only
           a thin strip inside the attachment box, which was easy to miss. */}
       {ocrLoading && !ocrOverlayDismissed && (
-        <OcrProgressOverlay
-          currentFileName={receiptFile?.name}
-          onDismiss={() => setOcrOverlayDismissed(true)}
-        />
+        <OcrProgressOverlay currentFileName={receiptFile?.name} onDismiss={() => setOcrOverlayDismissed(true)} />
       )}
     </form>
   );

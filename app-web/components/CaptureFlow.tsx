@@ -10,11 +10,16 @@ import { useState } from "react";
 import CaptureStep from "./CaptureStep";
 import ExpenseForm from "./ExpenseForm";
 import BatchExpenseForm from "./BatchExpenseForm";
-import { ActionButton, PageShell } from "./ui";
+import { Icon, PageHeader, PageShell, buttonClass } from "./ui";
 
 export default function CaptureFlow({ recordedByName }: { recordedByName: string }) {
   const [step, setStep] = useState<"capture" | "form">("capture");
   const [initialFiles, setInitialFiles] = useState<File[]>([]);
+
+  function backToCapture() {
+    setInitialFiles([]);
+    setStep("capture");
+  }
 
   if (step === "capture") {
     return (
@@ -36,26 +41,18 @@ export default function CaptureFlow({ recordedByName }: { recordedByName: string
   }
 
   return (
-    <PageShell>
-      <ActionButton
-        variant="ghost"
-        type="button"
-        onClick={() => {
-          setInitialFiles([]);
-          setStep("capture");
-        }}
-        className="-ml-3 mb-3"
-      >
-        ← ถ่ายรูปใหม่ / เริ่มใหม่
-      </ActionButton>
-      <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--brand)]">Expense entry</p>
-      <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--ink)]">บันทึกค่าใช้จ่าย</h1>
-      <p className="mt-1.5 text-sm leading-6 text-[var(--muted)]">
-        ตรวจสอบข้อมูลที่อ่านได้ (หรือกรอกเอง) แล้วบันทึกเข้าสถานะ &ldquo;รอตรวจ&rdquo;
-      </p>
-      <div className="mt-5">
-        <ExpenseForm recordedByName={recordedByName} initialFile={initialFiles[0] ?? null} />
-      </div>
+    <PageShell wide>
+      <PageHeader
+        title="บันทึกบิล"
+        subtitle={recordedByName ? `บันทึกโดย ${recordedByName}` : undefined}
+        action={
+          <button type="button" onClick={backToCapture} className={buttonClass("ghost", "md", "-mr-2")}>
+            <Icon name="refresh" size={18} />
+            เริ่มใหม่
+          </button>
+        }
+      />
+      <ExpenseForm recordedByName={recordedByName} initialFile={initialFiles[0] ?? null} onNextBill={backToCapture} />
     </PageShell>
   );
 }

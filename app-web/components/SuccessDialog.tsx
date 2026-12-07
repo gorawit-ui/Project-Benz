@@ -1,22 +1,39 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import BilliMascot from "./BilliMascot";
 import { ConfettiBurst } from "./magic";
+import { ActionButton, Icon, StatusBadge } from "./ui";
 
+/**
+ * "บันทึกแล้ว" popup (Round-07 screen 31): title with a close button,
+ * celebrating Billi, what was saved, its status block, then the next steps.
+ * Every prop added for the redesign is optional, so the batch flow's
+ * title/detail/primary/close usage renders unchanged in the new look.
+ */
 export default function SuccessDialog({
   title = "บันทึกสำเร็จแล้ว",
   detail,
+  summary,
+  status,
   onClose,
   primaryLabel,
   onPrimary,
+  secondaryLabel,
+  onSecondary,
   autoRedirectSeconds,
 }: {
   title?: string;
-  detail: string;
+  detail?: string;
+  /** One line such as "GM-0042 · ฿285.00". */
+  summary?: ReactNode;
+  /** Status the saved row landed in, drawn as a StatusBadge. */
+  status?: string;
   onClose?: () => void;
   primaryLabel?: string;
   onPrimary?: () => void;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
   autoRedirectSeconds?: number;
 }) {
   useEffect(() => {
@@ -26,21 +43,47 @@ export default function SuccessDialog({
   }, [autoRedirectSeconds, onPrimary]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4" role="dialog" aria-modal="true" aria-labelledby="save-success-title">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="save-success-title"
+    >
       <ConfettiBurst />
-      <div className="mu-pop w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
-        <BilliMascot mood="success" size="md" className="mx-auto" />
-        <h2 id="save-success-title" className="mt-4 text-xl font-bold text-slate-900">{title}</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">{detail}</p>
-        {primaryLabel && onPrimary && (
-          <button type="button" onClick={onPrimary} className="mt-5 min-h-11 w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2">
-            {primaryLabel}
-          </button>
+      <div className="mu-pop relative max-h-[calc(100dvh-32px)] w-full max-w-[430px] overflow-auto rounded-[24px] bg-[var(--surface)] p-[18px] text-center shadow-[var(--overlay-shadow)]">
+        <div className="flex items-center justify-between gap-3 text-left">
+          <h2 id="save-success-title" className="text-[22px] font-bold text-[var(--ink)]">
+            {title}
+          </h2>
+          {onClose && (
+            <button
+              type="button"
+              aria-label="ปิด"
+              title="ปิด"
+              onClick={onClose}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[#EFF4F2] text-[var(--brand-deep)] hover:bg-[var(--mint)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--brand)]"
+            >
+              <Icon name="close" size={20} />
+            </button>
+          )}
+        </div>
+        <BilliMascot mood="success" size="md" className="mx-auto mt-3 !w-28" />
+        {summary && <p className="mt-3 text-[16px] tabular-nums text-[var(--ink)]">{summary}</p>}
+        {status && (
+          <div className="mt-2">
+            <StatusBadge status={status} />
+          </div>
         )}
-        {onClose && (
-          <button type="button" onClick={onClose} className="mt-2 min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
-            ปิด
-          </button>
+        {detail && <p className="mt-2 text-[15px] leading-relaxed text-[var(--muted)]">{detail}</p>}
+        {primaryLabel && onPrimary && (
+          <ActionButton type="button" size="lg" onClick={onPrimary} className="mt-4 w-full">
+            {primaryLabel}
+          </ActionButton>
+        )}
+        {secondaryLabel && onSecondary && (
+          <ActionButton type="button" size="lg" variant="secondary" onClick={onSecondary} className="mt-2.5 w-full">
+            {secondaryLabel}
+          </ActionButton>
         )}
       </div>
     </div>
