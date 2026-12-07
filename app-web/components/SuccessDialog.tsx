@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import BilliMascot from "./BilliMascot";
+import { ConfettiBurst } from "./magic";
 
 export default function SuccessDialog({
   title = "บันทึกสำเร็จแล้ว",
@@ -26,7 +27,8 @@ export default function SuccessDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4" role="dialog" aria-modal="true" aria-labelledby="save-success-title">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+      <ConfettiBurst />
+      <div className="mu-pop w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
         <BilliMascot mood="success" size="md" className="mx-auto" />
         <h2 id="save-success-title" className="mt-4 text-xl font-bold text-slate-900">{title}</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">{detail}</p>

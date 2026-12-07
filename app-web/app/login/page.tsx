@@ -4,6 +4,7 @@ import { signIn, useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { Suspense, useEffect, useState } from "react";
+import { BlurFade, BorderBeam, DotPattern, ShinyText } from "@/components/magic";
 
 export default function LoginPage() {
   return (
@@ -27,14 +28,16 @@ function LoginPageContent() {
   }, [status, session, router]);
 
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-10">
+    <div className="relative isolate flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-10">
+      <DotPattern />
       {/*
        * Two panes above sm, stacked below it: the team illustration is
        * portrait (0.89:1), which reads fine stacked on a phone but would
        * shrink to nothing squeezed beside the form on a narrow screen — so
        * it gets top billing on mobile and the left column on desktop.
        */}
-      <div className="flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm sm:flex-row">
+      <BlurFade className="relative flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm sm:flex-row">
+        <BorderBeam />
         <div className="flex items-center justify-center bg-emerald-50/60 p-4 sm:w-[42%] sm:p-8">
           <Image
             src="/team-illustration.png"
@@ -54,7 +57,7 @@ function LoginPageContent() {
             <p className="text-3xl">🍃</p>
             <h1 className="mt-1 text-2xl font-bold text-emerald-800">TDFB Expense Tracking</h1>
             <p className="mt-1 text-sm text-zinc-500">
-              ยินดีต้อนรับ! บันทึกง่าย ตรวจสอบได้ทุกบิล
+              <ShinyText>ยินดีต้อนรับ! บันทึกง่าย ตรวจสอบได้ทุกบิล</ShinyText>
               <br />
               เงินสดย่อย / เงินทดรองจ่าย ของทีม
             </p>
@@ -91,7 +94,7 @@ function LoginPageContent() {
 
           <p className="mt-4 text-xs text-zinc-500">รองรับเฉพาะอีเมล @tdfb.co</p>
         </div>
-      </div>
+      </BlurFade>
     </div>
   );
 }

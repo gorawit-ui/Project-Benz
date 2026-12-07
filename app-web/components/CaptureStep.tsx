@@ -9,6 +9,7 @@
  */
 import { useRef, useState } from "react";
 import { ActionButton, PageShell, Surface } from "./ui";
+import { BlurFade, BorderBeam, DotPattern } from "./magic";
 import { MAX_BATCH_FILES, getBatchFileCountError } from "@/lib/batchFileLimit";
 
 export default function CaptureStep({
@@ -36,21 +37,24 @@ export default function CaptureStep({
   }
 
   return (
-    <PageShell className="max-w-lg">
-      <div className="mb-6 pt-2 text-center sm:pt-6">
+    <PageShell className="relative isolate max-w-lg">
+      <DotPattern />
+      <BlurFade className="mb-6 pt-2 text-center sm:pt-6">
       <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--brand)]">New expense</p>
       <h1 className="mt-2 text-2xl font-bold tracking-tight text-[var(--ink)]">เริ่มจากใบเสร็จ</h1>
       <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[var(--muted)]">
         ถ่ายรูปหรือแนบไฟล์ใบเสร็จ ระบบจะอ่านและเติมข้อมูลในฟอร์มให้อัตโนมัติ
       </p>
-      </div>
+      </BlurFade>
 
-      <Surface className="p-4 sm:p-5">
+      <BlurFade index={1}>
+      <Surface className="relative p-4 sm:p-5">
+      <BorderBeam />
       <div className="flex w-full flex-col gap-3">
         <ActionButton
           type="button"
           onClick={() => cameraInputRef.current?.click()}
-          className="min-h-14 text-base"
+          className="mu-pulse min-h-14 text-base"
         >
           <svg
             width="20"
@@ -124,6 +128,7 @@ export default function CaptureStep({
         </p>
       )}
       </Surface>
+      </BlurFade>
 
       <ActionButton
         variant="ghost"

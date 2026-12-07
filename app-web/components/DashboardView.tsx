@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { ExpenseRow, ExpenseStatus } from "@/lib/sheets";
 import ReceiptViewer from "./ReceiptViewer";
+import { BlurFade, NumberTicker, ProgressRing } from "./magic";
 
 // Monthly petty-cash threshold, mirrored from the classification logic used
 // elsewhere in the app (see docs). Kept as a local constant rather than an
@@ -325,19 +326,19 @@ export default function DashboardView() {
   const pettyCashTone =
     pettyCashPercent >= 100
       ? {
-          bar: "bg-red-600",
+          ring: "#dc2626",
           text: "text-red-700",
           label: "เต็มวงเงินแล้ว",
           note: "บิลใหม่เดือนนี้จะถูกตีเป็นเงินทดรองจ่ายให้อัตโนมัติ",
         }
       : pettyCashPercent >= 80
         ? {
-            bar: "bg-amber-500",
+            ring: "#f59e0b",
             text: "text-amber-700",
             label: "ใกล้เต็มแล้วนะ",
             note: `เหลืออีก ${formatCompactBaht(pettyCashRemaining)} — บิลที่เกินจากนี้จะถูกตีเป็นเงินทดรองจ่าย`,
           }
-        : { bar: "bg-emerald-600", text: "text-emerald-700", label: "ปกติ", note: "" };
+        : { ring: "#059669", text: "text-emerald-700", label: "ปกติ", note: "" };
 
   return (
     <div className="space-y-8">
@@ -365,40 +366,43 @@ export default function DashboardView() {
         <h2 className="mb-3 text-xs font-bold uppercase tracking-wide text-zinc-400">✨ สรุปเดือนนี้</h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* เงินสดย่อย */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <BlurFade className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-zinc-900">💵 เงินสดย่อย</span>
             <span className={`rounded-full px-3 py-1 text-xs font-medium ${pettyCashTone.text} bg-zinc-50`}>
               {pettyCashTone.label}
             </span>
           </div>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-zinc-100">
-            <div
-              className={`h-full ${pettyCashTone.bar}`}
-              style={{ width: `${Math.min(pettyCashPercent, 100)}%` }}
-            />
+          <div className="mt-3 flex items-center gap-4">
+            <ProgressRing
+              percent={pettyCashPercent}
+              color={pettyCashTone.ring}
+              label={`ใช้วงเงินสดย่อยไป ${Math.round(pettyCashPercent)}%`}
+            >
+              <NumberTicker value={Math.round(pettyCashPercent)} format={(n) => `${Math.round(n)}%`} className={`text-sm font-bold ${pettyCashTone.text}`} />
+            </ProgressRing>
+            <div className="min-w-0 flex-1">
+              <p className={`text-lg font-bold ${pettyCashTone.text}`}>
+                คงเหลือ <NumberTicker value={pettyCashRemaining} format={formatCompactBaht} />
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                วงเงินตั้งต้น {formatCompactBaht(PETTY_CASH_MONTHLY_LIMIT)} · ใช้ไป <NumberTicker value={pettyCashTotal} format={formatCompactBaht} />
+              </p>
+            </div>
           </div>
           {pettyCashTone.note && (
-            <p className={`mt-2 text-xs ${pettyCashTone.text}`}>{pettyCashTone.note}</p>
+            <p className={`mt-3 text-xs ${pettyCashTone.text}`}>{pettyCashTone.note}</p>
           )}
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xs text-zinc-500">
-              วงเงินตั้งต้น {formatCompactBaht(PETTY_CASH_MONTHLY_LIMIT)} · ใช้ไป {formatCompactBaht(pettyCashTotal)}
-            </span>
-            <span className={`text-lg font-bold ${pettyCashTone.text}`}>
-              คงเหลือ {formatCompactBaht(pettyCashRemaining)}
-            </span>
-          </div>
-        </div>
+        </BlurFade>
 
         {/* เงินทดรองจ่าย */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <BlurFade index={1} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-zinc-900">🧾 เงินทดรองจ่าย</span>
             <span className="text-xs font-medium text-zinc-400">{selectedMonth || "เดือนนี้"}</span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">{formatCompactBaht(advanceTotal)}</span>
+            <NumberTicker value={advanceTotal} format={formatCompactBaht} className="text-2xl font-bold text-zinc-900" />
             <span className="text-xs text-zinc-500">ค้างจ่ายคืน {advanceByPerson.length} คน</span>
           </div>
           {advanceByPerson.length > 0 && (
@@ -439,7 +443,7 @@ export default function DashboardView() {
               </p>
             )
           )}
-        </div>
+        </BlurFade>
         </div>
       </section>
 
@@ -457,17 +461,17 @@ export default function DashboardView() {
           <p className="mt-3 text-sm text-zinc-500">เดือนนี้ยังไม่มีค่าใช้จ่ายเลย 🌱</p>
         ) : (
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {visibleCategoryTotals.map(([category, total]) => (
-              <div key={category} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+            {visibleCategoryTotals.map(([category, total], index) => (
+              <BlurFade key={category} index={index + 2} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
                 <span className="text-sm font-semibold text-zinc-700">{category}</span>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-100">
                   <div
-                    className="h-full bg-emerald-600"
+                    className="mu-grow-x h-full bg-emerald-600"
                     style={{ width: `${maxCategoryTotal > 0 ? (total / maxCategoryTotal) * 100 : 0}%` }}
                   />
                 </div>
-                <span className="mt-2 block text-base font-bold text-emerald-700">{formatCompactBaht(total)}</span>
-              </div>
+                <NumberTicker value={total} format={formatCompactBaht} className="mt-2 block text-base font-bold text-emerald-700" />
+              </BlurFade>
             ))}
           </div>
         )}

@@ -291,10 +291,21 @@ export class Runner {
 
   /**
    * Opens a fresh context for one test case at one viewport.
-   * opts: { auth=true, mocks={}, init: (ctx) => {}, clock=true }
+   * opts: { auth=true, mocks={}, init: (ctx) => {}, clock=true, motion=false }
+   *
+   * Cases run with prefers-reduced-motion by default, so counters and
+   * fades show their final state at once and assertions read real values
+   * instead of a number mid-count. `motion: true` turns animations on for
+   * the cases that check them.
    */
   async open(vp, opts = {}) {
-    const context = await this.browser.newContext({ ...VIEWPORTS[vp], locale: "th-TH", timezoneId: "Asia/Bangkok", baseURL: CONFIG.base });
+    const context = await this.browser.newContext({
+      ...VIEWPORTS[vp],
+      locale: "th-TH",
+      timezoneId: "Asia/Bangkok",
+      baseURL: CONFIG.base,
+      reducedMotion: opts.motion ? "no-preference" : "reduce",
+    });
     if (opts.auth !== false) {
       await context.addCookies([{ name: "next-auth.session-token", value: this.cookie, domain: "localhost", path: "/", httpOnly: true, sameSite: "Lax", expires: Math.floor(Date.now() / 1000) + 30 * 86400 }]);
     }

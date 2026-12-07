@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ExpenseRow } from "@/lib/sheets";
 import ReceiptViewer from "./ReceiptViewer";
 import EditExpenseDialog from "./EditExpenseDialog";
+import { BlurFade } from "./magic";
 
 type NeedsFixItem = { monthTab: string; row: ExpenseRow };
 
@@ -389,8 +390,8 @@ export default function ReviewList() {
         </button>
       </div>
 
-      {pending.map((row) => (
-        <div key={row.id} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+      {pending.map((row, index) => (
+        <BlurFade key={row.id} index={index} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex min-w-0 items-start gap-2">
               <label className="-m-2 flex flex-shrink-0 cursor-pointer items-start p-2 active:opacity-70">
@@ -495,7 +496,7 @@ export default function ReviewList() {
               </button>
             </div>
           </div>
-        </div>
+        </BlurFade>
       ))}
     </div>
   );

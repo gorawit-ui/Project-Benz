@@ -81,3 +81,66 @@ input, select, textarea { accent-color: var(--brand); }
 @media (prefers-reduced-motion: reduce) {
   .billi-mascot > img, .billi-mascot__speech, .billi-mascot__spark { animation: none !important; }
 }
+
+/* ---------------------------------------------------------------------------
+   Magic UI touches (components/magic.tsx). Transform/opacity/filter only, so
+   nothing shifts layout or widens the page; all of it stops for reduced motion.
+   --------------------------------------------------------------------------- */
+@property --mu-beam-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+
+.mu-border-beam {
+  position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--mu-beam-angle), transparent 0 68%, #9fd3bd 78%, #176b52 88%, transparent 97%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: mu-beam 7s linear infinite;
+}
+@keyframes mu-beam { to { --mu-beam-angle: 360deg; } }
+
+.mu-shiny-text {
+  background: linear-gradient(110deg, var(--ink) 38%, #52a486 50%, var(--ink) 62%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: mu-shine 2.6s linear infinite;
+}
+@keyframes mu-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+.mu-blur-fade { animation: mu-blur-fade .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--mu-delay, 0ms); }
+@keyframes mu-blur-fade { from { opacity: 0; filter: blur(6px); transform: translateY(8px); } to { opacity: 1; filter: blur(0); transform: none; } }
+
+.mu-dot-pattern {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(rgb(23 107 82 / 18%) 1px, transparent 1.3px);
+  background-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 35%, transparent 80%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 35%, transparent 80%);
+}
+
+/* Pulsating button: a ring made of box-shadow (a scaled pseudo-element would widen the page). */
+.mu-pulse { animation: mu-pulse 2.4s ease-out infinite; }
+@keyframes mu-pulse { 0% { box-shadow: 0 0 0 0 rgb(23 107 82 / 40%); } 70%,100% { box-shadow: 0 0 0 12px rgb(23 107 82 / 0%); } }
+
+.mu-ring-arc { transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1), stroke .3s; }
+
+.mu-pop { animation: mu-pop .42s cubic-bezier(.2,.9,.3,1.2) both; }
+@keyframes mu-pop { from { opacity: 0; transform: scale(.92) translateY(6px); } to { opacity: 1; transform: none; } }
+
+.mu-indeterminate { position: relative; overflow: hidden; }
+.mu-indeterminate::after {
+  content: ""; position: absolute; inset: 0; width: 40%; border-radius: inherit; background: #176b52;
+  animation: mu-indeterminate 1.3s cubic-bezier(.4,0,.2,1) infinite;
+}
+@keyframes mu-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mu-border-beam, .mu-pulse, .mu-blur-fade, .mu-pop { animation: none !important; }
+  .mu-shiny-text { animation: none; background: none; color: inherit; }
+  .mu-ring-arc { transition: none; }
+  .mu-indeterminate::after { animation: none; width: 66%; transform: none; }
+}
+
+.mu-grow-x { transform-origin: left center; animation: mu-grow-x .9s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes mu-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .mu-grow-x { animation: none; } }

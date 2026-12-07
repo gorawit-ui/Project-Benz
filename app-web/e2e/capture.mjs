@@ -175,6 +175,28 @@ export const suite = {
       },
     },
     {
+      key: "cap-motion-success",
+      area: "Single capture",
+      scenario: "With animations on, the save celebration plays and then gets out of the way",
+      steps: "Allow motion → manual bill → save → check the confetti canvas → wait 2.5 s",
+      expected: "Success dialog shows with a confetti canvas over it; the canvas is removed after ~2 s and never blocks the dialog's buttons",
+      open: { motion: true },
+      async run(t) {
+        const { page } = t;
+        await openManual(t);
+        await fillManual(page, { billDate: day(1) });
+        await field(page, F.beforeVat).fill("100");
+        await saveBtn(page).click();
+        await waitSaved(t);
+        assert(await page.locator("canvas[aria-hidden=true]").count() === 1, "confetti canvas not shown");
+        await t.shot("confetti");
+        await page.waitForTimeout(2500);
+        assertEq(await page.locator("canvas[aria-hidden=true]").count(), 0, "confetti canvas left behind");
+        assert(await page.getByRole("dialog").getByRole("button").first().isEnabled(), "dialog button not usable");
+        return "confetti shown over the success dialog, removed after the burst, dialog still usable";
+      },
+    },
+    {
       key: "cap-required",
       area: "Single capture",
       scenario: "Required-field validation blocks save",

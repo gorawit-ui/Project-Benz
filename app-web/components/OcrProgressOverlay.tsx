@@ -1,6 +1,7 @@
 "use client";
 
 import BilliMascot from "./BilliMascot";
+import { ShinyText } from "./magic";
 
 /**
  * The "กำลังอ่านเอกสาร" overlay shown while OCR runs.
@@ -64,11 +65,11 @@ export default function OcrProgressOverlay({
             />
           ) : (
             // Nothing to measure for one file — a moving bar just says "still working".
-            <div className="h-full w-2/3 animate-pulse rounded-full bg-emerald-700" />
+            <div className="mu-indeterminate h-full w-full rounded-full" />
           )}
         </div>
 
-        <p className="mt-4 text-sm text-[var(--ink)]">ระบบกำลังดึงข้อมูลจาก OCR รอสักครู่นะครับ</p>
+        <p className="mt-4 text-sm text-[var(--ink)]"><ShinyText>ระบบกำลังดึงข้อมูลจาก OCR รอสักครู่นะครับ</ShinyText></p>
         {currentFileName && <p className="mt-1 truncate text-xs text-[var(--muted)]">{currentFileName}</p>}
 
         {onDismiss && (

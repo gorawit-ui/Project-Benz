@@ -154,6 +154,26 @@ export const suite = {
       },
     },
     {
+      key: "dash-motion",
+      area: "Dashboard",
+      scenario: "With animations on, counters count up and settle on the real totals",
+      steps: "Open /dashboard with motion allowed → read the petty card right away → wait 1.5 s → read again",
+      expected: `Petty ring has an accessible label; after the count-up: ใช้ไป ${baht0(pettyUsed(rows))}, คงเหลือ ${baht0(20000 - pettyUsed(rows))}, owed ${baht0(advanceTotal)}`,
+      open: { motion: true },
+      async run(t) {
+        const { page } = t;
+        await openDashboard(t);
+        const used = pettyUsed(rows);
+        const ring = page.getByRole("img", { name: /ใช้วงเงินสดย่อยไป \d+%/ });
+        assert(await ring.count() > 0, "petty ring with accessible label missing");
+        await t.waitText(`คงเหลือ ${baht0(20000 - used)}`, 5e3);
+        assert(await t.visibleText(`ใช้ไป ${baht0(used)}`), "petty used did not settle");
+        assert(await t.visibleText(baht0(advanceTotal)), "advance total did not settle");
+        await t.shot("motion");
+        return `counters settled on ${baht0(used)} used / ${baht0(20000 - used)} left / ${baht0(advanceTotal)} owed; ring labelled`;
+      },
+    },
+    {
       key: "dash-empty",
       area: "Dashboard",
       scenario: "Empty month",
