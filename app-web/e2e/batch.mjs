@@ -20,7 +20,20 @@ const ocrByName = ({ filename }) => {
   return null;
 };
 
-const card = (page, filename) => page.locator("div.rounded-2xl", { has: page.getByRole("heading", { name: filename, exact: true }) });
+/** One bill's <section> (an accordion card on mobile; list item + detail panel on desktop). */
+const card = (page, filename) => page.locator(`section[data-bill="${filename}"]`);
+
+/**
+ * Makes a bill's fields visible before a test types into them: on desktop
+ * only the selected bill's fields are shown (list + detail), on mobile a
+ * folded bill is opened again.
+ */
+async function openBill(page, filename) {
+  const c = card(page, filename);
+  if (!(await c.locator("[data-bill-fields]").isVisible())) await c.locator("[data-bill-toggle]").click();
+  await c.locator("[data-bill-fields]").waitFor({ state: "visible" });
+  return c;
+}
 
 /** Attach files on the capture step and step the fake clock through the 15 s OCR pacing until every read is done. */
 async function startBatch(t, order = ["A", "B", "C"], { readAll = true } = {}) {
@@ -37,8 +50,8 @@ async function startBatch(t, order = ["A", "B", "C"], { readAll = true } = {}) {
   }
 }
 
-/** A control inside a bill card, by the text of the <label> that wraps it. */
-const bfield = (cardLoc, label) => cardLoc.locator(`xpath=.//label[starts-with(normalize-space(.), "${label}")]//*[self::input or self::select or self::textarea]`).first();
+/** A control inside a bill card, by its row label (FieldRow label[for]). */
+const bfield = (cardLoc, label) => cardLoc.getByLabel(label, { exact: true });
 
 const saveButton = (page) => page.locator('main form button[type="submit"]');
 
@@ -75,7 +88,7 @@ export const suite = {
         const sent = reqs(state, "POST", "/api/expenses/batch").length;
         const invalid = await page.evaluate(() => {
           const els = [...document.querySelectorAll("main form :invalid")].filter((el) => el.tagName !== "FORM");
-          return { count: els.length, first: els[0] ? `${els[0].closest("label")?.firstChild?.textContent?.trim() || els[0].id} in "${els[0].closest("div.rounded-2xl")?.querySelector("h2")?.textContent}" — ${els[0].validationMessage}` : "" };
+          return { count: els.length, first: els[0] ? `${els[0].id} in "${els[0].closest("section")?.dataset.bill}" — ${els[0].validationMessage}` : "" };
         });
         await t.shot("blocked");
         assert(sent > 0, `button is enabled and says 2 bills are ready, but pressing it sends nothing: the browser's required-field validation blocks the submit (${invalid.count} empty required fields; first: ${invalid.first}). The app's own partial-submit logic never runs`);
@@ -97,7 +110,7 @@ export const suite = {
         assert(await t.visibleText("ต้องตรวจเพิ่ม 1 ใบ"), "not-ready badge missing");
         assert(await t.visibleText("ยอดรวมของบิลที่พร้อม ฿4,119.5"), "ready total (1,979.5 + 2,140) not shown");
         assertEq((await saveButton(page).textContent()).trim(), "บันทึก 2 บิลที่พร้อม และผ่านอัตโนมัติ", "button label");
-        assert(await card(page, FILES.B).getByText("อ่านได้ไม่ชัด").first().isVisible(), "B low-confidence text missing");
+        assert(await (await openBill(page, FILES.B)).getByText("อ่านได้ไม่ชัด").first().isVisible(), "B low-confidence text missing");
         await t.shot("ready", { fullPage: true });
         await pressSaveBypassingNativeValidation(page);
         await t.waitText("บันทึก 2 บิลแล้ว");
@@ -136,7 +149,7 @@ export const suite = {
         await startBatch(t);
         await pressSaveBypassingNativeValidation(page);
         await page.getByRole("button", { name: "ตรวจบิลที่เหลือต่อ" }).click();
-        const b = card(page, FILES.B);
+        const b = await openBill(page, FILES.B);
         await bfield(b, "ชื่อซัพพลายเออร์ (ไทย)").fill("แกร็บ");
         await bfield(b, "เลขที่เอกสาร").fill("A-7HKQ2M3XWZ");
         await bfield(b, "วันที่ในบิล").fill(day(0));
@@ -157,7 +170,7 @@ export const suite = {
       area: "Batch capture",
       scenario: "Dry-run duplicate (409) → red badge + confirm button → confirmed submit",
       steps: "3 files, 2 ready → save → dry-run answers 409 {duplicates:[{index:1,label}]} → check badge/message/button → press ยืนยันบันทึก",
-      expected: "No upload before confirming; badge '⚠️ อาจซ้ำกับ GM-0141' on bill C; message explains; button 'ยืนยันบันทึก 2 บิล (รวมบิลที่อาจซ้ำ)'; confirm uploads and posts with confirmDuplicates:true (no second dry run)",
+      expected: "No upload before confirming; red block 'อาจซ้ำกับ GM-0141' on bill C, duplicate notice in the save bar; message explains; button 'ยืนยันบันทึก 2 บิล (รวมบิลที่อาจซ้ำ)'; confirm uploads and posts with confirmDuplicates:true (no second dry run)",
       timeoutMs: 120e3,
       open: {
         mocks: {
@@ -175,12 +188,13 @@ export const suite = {
         const { page, state } = t;
         await startBatch(t);
         await pressSaveBypassingNativeValidation(page);
-        await t.waitText("บิลที่อาจซ้ำกับรายการที่มีอยู่");
+        await t.waitText("บิลอาจซ้ำกับรายการเดิม");
         assertEq(reqs(state, "POST", "/api/upload").length, 0, "uploads before confirm");
-        assert(await card(page, FILES.C).getByText(`⚠️ อาจซ้ำกับ ${P}-0141`).isVisible(), "badge not on bill C");
-        assert(!(await card(page, FILES.A).getByText("⚠️").count()), "badge on bill A too");
+        assert(await card(page, FILES.C).getByText(`อาจซ้ำกับ ${P}-0141`, { exact: true }).isVisible(), "badge not on bill C");
+        assert(!(await card(page, FILES.A).getByText("อาจซ้ำกับ").count()), "badge on bill A too");
+        assert(await t.visibleText("ตรวจรายการที่ 3 ก่อนยืนยันบันทึก"), "save-bar notice does not point at bill 3");
         assertEq((await saveButton(page).textContent()).trim(), "ยืนยันบันทึก 2 บิล (รวมบิลที่อาจซ้ำ)", "button label");
-        await card(page, FILES.C).getByText("⚠️").evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await card(page, FILES.C).getByText("อาจซ้ำกับ").evaluate((el) => el.scrollIntoView({ block: "center" }));
         await t.shot("badge");
         await saveButton(page).click();
         await t.waitText("บันทึก 2 บิลแล้ว");
@@ -215,9 +229,9 @@ export const suite = {
         const { page, state } = t;
         await startBatch(t);
         await pressSaveBypassingNativeValidation(page);
-        await t.waitText("บิลที่อาจซ้ำกับรายการที่มีอยู่");
-        await card(page, FILES.C).getByLabel("ยอดรวม", { exact: true }).fill("2150");
-        const badge = await card(page, FILES.C).getByText("⚠️").count();
+        await t.waitText("บิลอาจซ้ำกับรายการเดิม");
+        await (await openBill(page, FILES.C)).getByLabel("ยอดรวม", { exact: true }).fill("2150");
+        const badge = await card(page, FILES.C).getByText("อาจซ้ำกับ").count();
         const label = (await saveButton(page).textContent()).trim();
         await card(page, FILES.C).getByLabel("ยอดรวม", { exact: true }).evaluate((el) => el.scrollIntoView({ block: "center" }));
         await t.shot("after-edit");
@@ -284,12 +298,13 @@ export const suite = {
         await page.waitForFunction(() => true);
         for (let i = 0; i < 100 && !reqs(state, "POST", "/api/expenses/batch").some((r) => !r.json?.dryRun); i++) await page.waitForTimeout(100);
         await page.clock.fastForward(15_000);
-        await card(page, FILES.B).getByText("อ่านได้ไม่ชัด").first().waitFor({ timeout: 10e3 });
+        // B's fields may be hidden (desktop shows the selected bill only): wait for the text to land, not to be on screen.
+        await card(page, FILES.B).getByText("อ่านได้ไม่ชัด").first().waitFor({ state: "attached", timeout: 10e3 });
         const readDuringSave = true;
         await t.waitText("บันทึก 2 บิลแล้ว", 20e3);
         await page.getByRole("button", { name: "ตรวจบิลที่เหลือต่อ" }).click();
         await page.waitForTimeout(500);
-        const b = card(page, FILES.B);
+        const b = await openBill(page, FILES.B);
         const text = await b.innerText();
         const en = await bfield(b, "ชื่อซัพพลายเออร์ (English)").inputValue();
         await t.shot("after-save", { fullPage: true });
