@@ -15,7 +15,7 @@ const advanceTotal = advanceUnpaid.reduce((s, r) => s + r.grandTotal, 0);
 const listCount = rows.filter((r) => r.status !== "ยกเลิก").length;
 const usedPct = Math.round((pettyUsed(rows) / 20000) * 100);
 
-async function openDashboard(t, text = "รายการล่าสุด") {
+async function openDashboard(t, text = "รอบเดือน") {
   await t.go("/dashboard");
   await t.waitText(text, 30e3);
 }
@@ -130,12 +130,13 @@ export const suite = {
       key: "dash-cancel",
       area: "Dashboard",
       scenario: "Cancel modal requires a reason, then cancels",
-      steps: "Press ยกเลิก on the newest row → ยืนยันยกเลิกรายการ with empty reason → type reason → confirm",
+      steps: "Open the newest row's details → ยกเลิกรายการ → ยืนยันยกเลิกรายการ with empty reason → type reason → confirm",
       expected: "Error 'กรุณาระบุเหตุผลที่ยกเลิก' and no request; then POST status {status:'ยกเลิก', note}; modal closes, toast 'ยกเลิกรายการแล้ว', row leaves the list and petty-cash used drops by its amount",
       async run(t) {
         const { page, state } = t;
         await openDashboard(t, rows[0].supplierNameTh);
-        await page.locator("button:visible", { hasText: /^ยกเลิก$/ }).first().click();
+        await page.getByRole("button", { name: /^ดูรายละเอียด/ }).filter({ visible: true }).first().click();
+        await page.getByRole("dialog").getByRole("button", { name: "ยกเลิกรายการ" }).click();
         await cancelDialog(page).waitFor();
         assert(await cancelDialog(page).getByText(`ยกเลิกรายการ ${rows[0].id}`).isVisible(), "modal title names the row");
         await page.getByRole("button", { name: "ยืนยันยกเลิกรายการ" }).click();
@@ -259,8 +260,9 @@ export const suite = {
         const bar = page.getByRole("progressbar", { name: /ใช้วงเงินสดย่อยไป \d+%/ });
         assert(await bar.count() > 0, "petty bar with accessible label missing");
         await t.waitText(`เหลือ ${baht0(20000 - used)}`, 5e3);
-        assert(await t.visibleText(baht0(used)), "petty used did not settle");
-        assert(await t.visibleText(baht0(advanceTotal)), "advance total did not settle");
+        // Each counter runs its own ~0.9 s count-up; wait for each to land.
+        await t.waitText(baht0(used), 5e3);
+        await t.waitText(baht0(advanceTotal), 5e3);
         await t.shot("motion");
         return `counters settled on ${baht0(used)} used / ${baht0(20000 - used)} left / ${baht0(advanceTotal)} owed; bar labelled`;
       },

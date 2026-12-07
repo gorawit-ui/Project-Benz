@@ -641,7 +641,7 @@ export default function DashboardView() {
       <section aria-labelledby="dash-list-title">
         <div className="mb-3 mt-2 flex items-baseline justify-between gap-2">
           <h2 id="dash-list-title" className="text-[21px] font-bold text-[var(--ink)]">
-            {isLog ? "ประวัติที่ยกเลิก" : "รายการล่าสุด"}
+            {isLog ? "ประวัติที่ยกเลิก" : "รายการ"}
           </h2>
           <span id="dash-list-count" className="text-[13px] text-[var(--muted)]">{filteredRows.length} รายการ</span>
         </div>
@@ -692,12 +692,6 @@ export default function DashboardView() {
                         <Icon name="receipt-doc" size={19} />
                         ดูรายละเอียด
                       </button>
-                      {!cancelled && (
-                        <button type="button" onClick={() => openCancelModal(row)} aria-label={`ยกเลิก ${row.id}`} className={buttonClass("quietDanger", "md", "!px-3")}>
-                          <Icon name="delete" size={18} />
-                          ยกเลิก
-                        </button>
-                      )}
                     </div>
                   </li>
                 );
@@ -755,18 +749,6 @@ export default function DashboardView() {
                               variant="secondary"
                               onClick={() => setDetailId(row.id)}
                             />
-                            {!cancelled && (
-                              <button
-                                type="button"
-                                onClick={() => openCancelModal(row)}
-                                aria-label={`ยกเลิก ${row.id}`}
-                                title="ยกเลิกรายการ"
-                                className={buttonClass("quietDanger", "md", "h-11 w-11 !px-0")}
-                              >
-                                <Icon name="delete" size={19} />
-                                <span className="sr-only">ยกเลิก</span>
-                              </button>
-                            )}
                           </div>
                         </td>
                       </tr>

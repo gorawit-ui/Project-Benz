@@ -60,7 +60,7 @@ export const suite = {
       area: "Review",
       scenario: "Bulk select + approve",
       steps: "Tick 2 cards → check counter → ตรวจแล้วที่เลือก (2) → also try select-all on/off",
-      expected: "'เลือกแล้ว 2/5'; 2 status POSTs {status:'ตรวจแล้ว', monthTab}; toast 'อนุมัติเรียบร้อย 2 รายการ'; 3 cards left; select-all toggles 3/3 ↔ none",
+      expected: "'เลือกแล้ว 2/5'; 2 status POSTs {status:'ตรวจแล้ว', monthTab}; toast 'ตรวจแล้วเรียบร้อย 2 รายการ'; 3 cards left; select-all toggles 3/3 ↔ none",
       open: { mocks: MOCKS },
       async run(t) {
         const { page, state } = t;
@@ -69,7 +69,7 @@ export const suite = {
         await page.getByLabel(`เลือกรายการของ ${pending[2].supplierNameTh}`).check();
         await t.waitText("เลือกแล้ว 2/5");
         await page.getByRole("button", { name: "ตรวจแล้วที่เลือก (2)" }).click();
-        await t.waitText("อนุมัติเรียบร้อย 2 รายการ");
+        await t.waitText("ตรวจแล้วเรียบร้อย 2 รายการ");
         await t.shot("toast");
         const posts = statusPosts(state);
         assertEq(posts.map((p) => decodeURIComponent(p.path.split("/")[3])).sort(), [pending[0].id, pending[2].id].sort(), "approved ids");
@@ -104,11 +104,11 @@ export const suite = {
         await page.getByLabel(`เลือกรายการของ ${pending[0].supplierNameTh}`).check();
         await page.getByLabel(`เลือกรายการของ ${pending[1].supplierNameTh}`).check();
         await page.getByRole("button", { name: "ตรวจแล้วที่เลือก (2)" }).click();
-        await t.waitText("อนุมัติเรียบร้อย 1 รายการ");
+        await t.waitText("ตรวจแล้วเรียบร้อย 1 รายการ");
         await page.waitForTimeout(800);
         const err = await t.visibleText("อนุมัติไม่สำเร็จ 1 จาก 2");
         await t.shot("after");
-        assert(err, "toast says 'อนุมัติเรียบร้อย 1 รายการ' but the failure message 'อนุมัติไม่สำเร็จ 1 จาก 2 รายการ' is never visible (cleared by the reload)");
+        assert(err, "toast says 'ตรวจแล้วเรียบร้อย 1 รายการ' but the failure message 'อนุมัติไม่สำเร็จ 1 จาก 2 รายการ' is never visible (cleared by the reload)");
         return "failure message visible";
       },
     },

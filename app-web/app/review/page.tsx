@@ -12,7 +12,7 @@ export default async function ReviewPage() {
 
   return (
     <PageShell wide>
-      <PageHeader title="ตรวจทาน" subtitle="ตรวจทานรายการที่รอตรวจ แล้วกดตรวจแล้วหรือส่งกลับให้แก้ไข" />
+      <PageHeader title="ตรวจทาน" />
       <ReviewList />
     </PageShell>
   );

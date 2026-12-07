@@ -58,7 +58,7 @@ const PAGES = [
   { name: "review-needsfix", label: "/review (ต้องแก้ไข tab)", prep: async (t) => { await t.go("/review"); await t.waitText(rows[0].supplierNameTh); await t.page.getByRole("tab", { name: /ต้องแก้ไข/ }).click(); await t.waitText("แก้ไขแล้วส่งตรวจใหม่"); } },
   { name: "dashboard", label: "/dashboard", prep: async (t) => { await t.go("/dashboard"); await t.waitText(rows[0].supplierNameTh); } },
   { name: "receipt-doc", label: "/receipt-doc/create", prep: async (t) => { await t.go("/receipt-doc/create"); await t.waitText("สร้างเอกสารรับเงิน (.pdf)"); await t.page.waitForTimeout(500); } },
-  { name: "bug-sheet", label: "bug-report sheet (on /dashboard)", scope: 'form:has(textarea[placeholder^="อธิบายปัญหา"])', prep: async (t) => { await t.go("/dashboard"); await t.waitText("รายการล่าสุด"); await t.page.getByRole("button", { name: "ติดต่อเบนซ์เพื่อแจ้งปัญหา" }).click(); await t.waitText("แจ้งปัญหา / บัค"); } },
+  { name: "bug-sheet", label: "bug-report sheet (on /dashboard)", scope: 'form:has(textarea[placeholder^="อธิบายปัญหา"])', prep: async (t) => { await t.go("/dashboard"); await t.waitText("รอบเดือน"); await t.page.getByRole("button", { name: "ติดต่อเบนซ์เพื่อแจ้งปัญหา" }).click(); await t.waitText("แจ้งปัญหา / บัค"); } },
 ];
 
 const auditTests = PAGES.map((pg) => ({
@@ -186,7 +186,7 @@ export const suite = {
         await t.go("/review");
         await t.waitText(rows[0].supplierNameTh);
         await page.getByRole("button", { name: "ตรวจแล้ว", exact: true }).first().click();
-        const toast = page.getByRole("status").filter({ hasText: "อนุมัติเรียบร้อย" });
+        const toast = page.getByRole("status").filter({ hasText: "ตรวจแล้วเรียบร้อย" });
         await toast.waitFor();
         const b = await toast.boundingBox();
         const nav = vp === "mobile" ? await page.locator(NAV).boundingBox() : null;
@@ -209,7 +209,9 @@ export const suite = {
         const { page, vp } = t;
         await t.go("/dashboard");
         await t.waitText(rows[0].supplierNameTh);
-        await page.locator("button:visible", { hasText: /^ยกเลิก$/ }).first().click();
+        // Cancelling goes through the row's detail panel (Round-07 screen 90).
+        await page.getByRole("button", { name: /^ดูรายละเอียด/ }).filter({ visible: true }).first().click();
+        await page.getByRole("dialog").getByRole("button", { name: "ยกเลิกรายการ" }).click();
         await page.getByPlaceholder("เช่น กรอกยอดผิด, ซ้ำกับรายการอื่น...").fill("ทดสอบ");
         await page.getByRole("button", { name: "ยืนยันยกเลิกรายการ" }).click();
         const toast = page.getByRole("status").filter({ hasText: "ยกเลิกรายการแล้ว" });

@@ -239,7 +239,7 @@ export default function ReviewList() {
     try {
       const ok = await updateOne(id, status);
       if (!ok) throw new Error("อัปเดตสถานะไม่สำเร็จ");
-      if (status === "ตรวจแล้ว") showToast("อนุมัติเรียบร้อย");
+      if (status === "ตรวจแล้ว") showToast("ตรวจแล้วเรียบร้อย");
       else {
         showToast("ส่งกลับให้แก้ไขแล้ว");
         void loadNeedsFix();
@@ -275,7 +275,7 @@ export default function ReviewList() {
       const results = await Promise.all(ids.map((id) => updateOne(id, "ตรวจแล้ว")));
       const failedIds = ids.filter((_, i) => !results[i]);
       if (failedIds.length < ids.length) {
-        showToast(`อนุมัติเรียบร้อย ${ids.length - failedIds.length} รายการ`);
+        showToast(`ตรวจแล้วเรียบร้อย ${ids.length - failedIds.length} รายการ`);
       }
       // Keep the failed ones selected so a retry is one tap.
       setSelectedIds(new Set(failedIds));

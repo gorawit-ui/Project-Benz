@@ -8,7 +8,7 @@ import { reqs } from "./lib/mocks.mjs";
 
 async function openSheet(t) {
   await t.go("/dashboard");
-  await t.waitText("รายการล่าสุด", 30e3);
+  await t.waitText("รอบเดือน", 30e3);
   await t.page.getByRole("button", { name: "ติดต่อเบนซ์เพื่อแจ้งปัญหา" }).click();
   await t.waitText("แจ้งปัญหา / บัค");
 }

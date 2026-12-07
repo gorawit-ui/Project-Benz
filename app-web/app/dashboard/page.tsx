@@ -16,7 +16,7 @@ export default async function DashboardPage() {
     <PageShell wide>
       <PageHeader
         title="ภาพรวม"
-        subtitle={`ภาพรวมค่าใช้จ่ายทีม${teamKey ? ` ${teamKey}` : ""}`}
+        subtitle={`ค่าใช้จ่ายทีม${teamKey ? ` ${teamKey}` : ""}`}
         action={
           <Link href="/" className={buttonClass("primary", "lg")}>
             + บันทึกบิล
