@@ -83,6 +83,14 @@ export const authOptions: NextAuthOptions = {
           // is annoying for a tool people open daily. Once consent has been
           // granted once, Google skips straight through on later sign-ins.
           access_type: "offline",
+          // Always show Google's account chooser. Without it a browser
+          // signed into several Google accounts silently picks one (often a
+          // personal gmail, which is then refused) with no way to switch.
+          // select_account only shows the chooser, not the consent screen.
+          prompt: "select_account",
+          // Hint Google to list only @tdfb.co accounts in that chooser. A
+          // hint only; the domain is still enforced in the signIn callback.
+          hd: ALLOWED_EMAIL_DOMAIN,
         },
       },
     }),
