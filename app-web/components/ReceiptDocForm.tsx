@@ -599,14 +599,13 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
           </section>
         )}
 
-        {/* Mobile: sticky dock flush on top of the tab bar, the button leaving
-            the right 4.5rem to the floating Billi. Desktop: a quiet bar at the
-            end of the form column. */}
+        {/* Mobile: sticky dock flush on top of the tab bar. Desktop: a quiet
+            bar at the end of the form column. */}
         <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-[var(--line)] bg-[var(--surface-raised)] px-4 py-2 sm:-mx-5 sm:px-5 md:static md:mx-0 md:rounded-[16px] md:border-t-0 md:bg-[var(--surface)] md:px-3 md:py-2.5">
           <button
             type="submit"
             disabled={submitting}
-            className={buttonClass("primary", "lg", "w-[calc(100%-4.5rem)] active:scale-[0.97] disabled:active:scale-100 md:w-auto")}
+            className={buttonClass("primary", "lg", "w-full active:scale-[0.97] disabled:active:scale-100 md:w-auto")}
           >
             <Icon name="receipt-doc" size={20} />
             {submitting ? "กำลังสร้างเอกสาร..." : "สร้างเอกสารรับเงิน (.pdf)"}

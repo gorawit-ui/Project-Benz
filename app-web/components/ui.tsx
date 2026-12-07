@@ -369,8 +369,9 @@ export function EmptyState({
 }) {
   return (
     <div className={`flex flex-col items-center px-4 py-8 text-center ${className}`}>
+      {/* width/height reserve the space before the image loads (most are 4:3), so the page doesn't jump. */}
       {/* eslint-disable-next-line @next/next/no-img-element -- static illustration */}
-      <img src={illustration} alt="" className="h-auto w-[200px] max-w-full" />
+      <img src={illustration} alt="" width={640} height={480} className="h-auto w-[200px] max-w-full" />
       <p className="mt-3 text-[18px] font-bold text-[var(--ink)]">{title}</p>
       {description && <p className="mt-1 max-w-sm text-[13px] text-[var(--muted)]">{description}</p>}
       {action && <div className="mt-4">{action}</div>}

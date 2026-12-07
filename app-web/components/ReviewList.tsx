@@ -49,7 +49,7 @@ const checkboxClass = "h-5 w-5 shrink-0 cursor-pointer rounded accent-[var(--bra
  */
 function Toast({ message, onClose }: { message: string; onClose: () => void }) {
   return (
-    <div className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 right-[5.25rem] z-50 md:bottom-auto md:left-auto md:right-[22px] md:top-[76px] md:w-[min(390px,calc(100%-44px))]">
+    <div className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 md:bottom-auto md:left-auto md:right-[22px] md:top-[76px] md:w-[min(390px,calc(100%-44px))]">
       <div
         role="status"
         aria-live="polite"

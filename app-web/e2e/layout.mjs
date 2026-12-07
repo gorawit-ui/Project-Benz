@@ -135,7 +135,7 @@ export const suite = {
       async run(t) {
         const { page, vp } = t;
         await openManual(t);
-        if (vp === "mobile") await page.getByText("ข้อมูลผู้ขายและเอกสาร").evaluate((el) => el.scrollIntoView({ block: "start" }));
+        if (vp === "mobile") await page.getByRole("heading", { name: "ผู้ขายและเอกสาร" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
         else await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         await page.waitForTimeout(300);
         const btn = page.getByRole("button", { name: SAVE_BTN });

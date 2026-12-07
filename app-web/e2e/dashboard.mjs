@@ -87,7 +87,7 @@ export const suite = {
         await vendorSearch(page).fill("ร้านที่ไม่มีอยู่จริง");
         await t.waitText("ลองเปลี่ยนตัวกรอง หรือล้างคำค้นดูนะ");
         assert(await t.visibleText("ไม่พบรายการที่ค้นหา"), "no-result title");
-        assert(await page.locator('main img[src*="empty-search"]').isVisible(), "empty-search illustration");
+        await page.locator('main img[src*="empty-search"]').waitFor({ state: "visible", timeout: 10e3 });
         await showList(page);
         await t.shot("no-result");
         return "log 1 row + reason; category 2; search 1; no-result state";

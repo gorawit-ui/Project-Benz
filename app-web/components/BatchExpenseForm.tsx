@@ -10,7 +10,6 @@ import { requestOcr } from "@/lib/ocrClient";
 import { FILE_TOO_LARGE_MESSAGE, prepareFileForUpload, uploadPlanFor } from "@/lib/imageForOcr";
 import {
   ActionButton,
-  CategoryIcon,
   DocTypeIcon,
   DuplicateBadge,
   FieldRow,
@@ -754,12 +753,10 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
                     </div>
                     {/* Same searchable picker as a single bill — a plain input
                         made people type the exact "[CODE] label" by hand. */}
-                    <FieldRow label="หมวดหมู่ (ตาม Odoo)" htmlFor={`category-${entry.key}`} error={errorFor("odooCategory")}>
-                      <CategoryIcon category={entry.form.odooCategory} size={28} />
+                    <FieldRow label="หมวดหมู่ (ตาม Odoo)" htmlFor={`category-${entry.key}`} error={errorFor("odooCategory")} className="relative">
                       <div className="min-w-0 flex-1">
                         <ComboBox
                           id={`category-${entry.key}`}
-                          className={rowInputClass}
                           options={CATEGORY_OPTIONS}
                           value={entry.form.odooCategory}
                           onChange={(value) => {
@@ -768,6 +765,7 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
                           }}
                           placeholder="พิมพ์เพื่อค้นหา เช่น เดินทาง, อาหาร"
                           required
+                          picker={{ title: "เลือกหมวดหมู่", searchLabel: "ค้นหาหมวดหมู่", emptyLabel: "เลือกหมวดหมู่", categoryIcons: true }}
                         />
                       </div>
                     </FieldRow>
@@ -782,15 +780,15 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
                         {DOCUMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                       </select>
                     </FieldRow>
-                    <FieldRow label="ชื่อบัญชี (Acc name)" htmlFor={`acc-${entry.key}`}>
+                    <FieldRow label="ชื่อบัญชี (Acc name)" htmlFor={`acc-${entry.key}`} className="relative">
                       <div className="min-w-0 flex-1">
                         <ComboBox
                           id={`acc-${entry.key}`}
-                          className={rowInputClass}
                           options={ACC_NAME_OPTIONS}
                           value={entry.form.accName}
                           onChange={(value) => update(entry.key, { accName: value })}
                           placeholder="พิมพ์เพื่อค้นหา เช่น สวัสดิการ, ไฟฟ้า"
+                          picker={{ title: "เลือกชื่อบัญชี", searchLabel: "ค้นหาชื่อบัญชี", emptyLabel: "ค้นหาชื่อบัญชี", icon: "search" }}
                         />
                       </div>
                     </FieldRow>
@@ -872,10 +870,9 @@ export default function BatchExpenseForm({ files }: { files: File[] }) {
         </div>
 
         {/* Sticky save bar: above the mobile tab bar, at the bottom on
-            desktop. The inner column stops short of the floating Billi
-            button, which sits over the bottom-right corner. */}
+            desktop. */}
         <div className="sticky bottom-[calc(3.8125rem+max(env(safe-area-inset-bottom),0.25rem))] z-20 -mx-4 mt-5 border-t border-[var(--line)] bg-[var(--surface-raised)]/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:px-5 md:bottom-0 md:-mx-8 md:px-8 md:pb-4">
-          <div className="mr-[5rem] space-y-2.5 md:mr-[6.5rem] 2xl:mr-0">
+          <div className="space-y-2.5">
             {error && duplicatesPending && flaggedNumbers.length > 0 ? (
               // The dry-run's own message is long for a bar this narrow; the
               // red blocks on the bills carry the detail, so point at them.

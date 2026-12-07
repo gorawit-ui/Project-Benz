@@ -605,10 +605,6 @@ export default function ExpenseForm({
       onSubmit={handleSubmit}
       className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-[18px]"
     >
-      {/* While the floating Billi (ReportBugButton) sits bottom-right on
-          phones, keep the save bar's controls clear of it. Keyed on the
-          button itself so the gap disappears if Billi moves elsewhere. */}
-      <style>{`@media (max-width: 767px) { body:has(button.fixed[aria-label="ติดต่อเบนซ์เพื่อแจ้งปัญหา"]) .expense-dock-inner { margin-right: 4.5rem; } }`}</style>
 
       {/* ------------------------------------------------ receipt (left on desktop) */}
       <div className="min-w-0 md:sticky md:top-[132px]">
@@ -860,15 +856,7 @@ export default function ExpenseForm({
 
         {/* ---------------- 2 ผู้ขายและเอกสาร */}
         <Group className="!px-[15px] !pb-2.5 !pt-3">
-          {/* "ข้อมูล" is kept for screen readers (and existing page checks) without changing the design's heading. */}
-          <GroupTitle
-            number="2"
-            title={
-              <>
-                <span className="sr-only">ข้อมูล</span>ผู้ขายและเอกสาร
-              </>
-            }
-          />
+          <GroupTitle number="2" title="ผู้ขายและเอกสาร" />
           <FieldRow label="ชื่อซัพพลายเออร์ (ไทย)" htmlFor="f-supplier-th">
             <input id="f-supplier-th" className={rowInputClass} value={form.supplierNameTh} onChange={(e) => set("supplierNameTh", e.target.value)} required />
           </FieldRow>
@@ -977,7 +965,7 @@ export default function ExpenseForm({
         )}
 
         {/* ------------------------------------------------ save bar: sticky above the phone tab bar */}
-        <div className="sticky bottom-[calc(61px+max(env(safe-area-inset-bottom),0.25rem))] z-20 -mx-4 border-t border-[var(--line)] bg-[var(--surface-raised)] px-4 pb-2 pt-[7px] sm:-mx-5 sm:px-5 md:bottom-4 md:mx-0 md:rounded-[16px] md:border-t-0 md:bg-[var(--surface)] md:px-3 md:py-2.5">
+        <div className="sticky bottom-[calc(61px+max(env(safe-area-inset-bottom),0.25rem))] z-20 -mx-4 border-t border-[var(--line)] bg-[var(--surface-raised)] px-4 pb-2 pt-[7px] sm:-mx-5 sm:px-5 md:bottom-4 md:mx-0 md:rounded-[16px] md:border-t-0 md:bg-[var(--surface)] md:px-3 md:py-2.5 md:shadow-[var(--overlay-shadow)]">
           <div className="expense-dock-inner">
             {duplicateMatch ? (
               <div className="grid gap-2">

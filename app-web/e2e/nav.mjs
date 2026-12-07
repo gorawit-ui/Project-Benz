@@ -6,7 +6,7 @@
 import { assert, isMain, runSuites } from "./lib/harness.mjs";
 
 const TABS = [
-  { href: "/", label: "บันทึกบิล", short: "บันทึกบิล", heading: "เริ่มจากใบเสร็จ" },
+  { href: "/", label: "บันทึกบิล", short: "บันทึกบิล", heading: /^เริ่มจาก\s*ใบเสร็จ$/ },
   { href: "/review", label: "ตรวจทาน", short: "ตรวจทาน", heading: "ตรวจทาน" },
   { href: "/dashboard", label: "ภาพรวม", short: "ภาพรวม", heading: "ภาพรวม" },
   { href: "/receipt-doc/create", label: "เอกสารรับเงิน", short: "เอกสารรับเงิน", heading: "เอกสารรับเงิน" },
@@ -35,7 +35,8 @@ export const suite = {
         for (const tab of [...TABS.slice(1), TABS[0]]) {
           await nav.getByRole("link", { name: vp === "mobile" ? tab.short : tab.label, exact: true }).click();
           await page.waitForURL((u) => u.pathname === tab.href, { timeout: 30e3 });
-          await page.getByRole("heading", { level: 1, name: tab.heading, exact: true }).waitFor({ timeout: 30e3 });
+          // The capture title is set on two lines, so its accessible name may carry a space.
+          await page.getByRole("heading", { level: 1, name: tab.heading, exact: typeof tab.heading === "string" }).waitFor({ timeout: 30e3 });
           const active = nav.locator('a[aria-current="page"]');
           assert((await active.count()) === 1, `expected one active tab on ${tab.href}, got ${await active.count()}`);
           assert((await active.getAttribute("href")) === tab.href, `active tab on ${tab.href} points at ${await active.getAttribute("href")}`);

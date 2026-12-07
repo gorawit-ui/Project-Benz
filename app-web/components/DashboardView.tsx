@@ -342,7 +342,7 @@ export default function DashboardView() {
   // Phone: at the end of the page above the tab bar, kept left of the Billi
   // button; desktop: top-right corner (Billi lives bottom-right there).
   const toastElement = toast && (
-    <div className="pointer-events-none fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-4 right-[92px] z-50 flex justify-start md:bottom-auto md:left-auto md:right-6 md:top-[132px]">
+    <div className="pointer-events-none fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 flex justify-start md:bottom-auto md:left-auto md:right-6 md:top-[132px]">
       <div
         role="status"
         aria-live="polite"

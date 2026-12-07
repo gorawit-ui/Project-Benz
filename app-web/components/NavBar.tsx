@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { Icon, IconButton } from "./ui";
+import { OPEN_BUG_REPORT_EVENT } from "./ReportBugButton";
 import type { SystemIconName } from "@/lib/uiIcons";
 
 const LINKS: { href: string; label: string; icon: SystemIconName }[] = [
@@ -92,8 +93,18 @@ export default function NavBar() {
               <Icon name="logout" size={19} />
               ออกจากระบบ
             </button>
-            {/* eslint-disable-next-line @next/next/no-img-element -- static mascot face */}
-            <img src="/ui/billi/billi-face.webp" alt="" width={44} height={44} className="h-11 w-11" />
+            {/* Billi in the header is the way to report a problem (Round-07). */}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event(OPEN_BUG_REPORT_EVENT))}
+              aria-label="ติดต่อเบนซ์เพื่อแจ้งปัญหา"
+              aria-haspopup="dialog"
+              title="แจ้งปัญหา"
+              className="group grid h-11 w-11 place-items-center rounded-[12px] hover:bg-[var(--mint)]"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- static mascot face */}
+              <img src="/ui/billi/billi-face.webp" alt="" width={40} height={40} className="h-10 w-10 transition-transform duration-150 group-hover:-rotate-6" />
+            </button>
             <IconButton icon="logout" label="ออกจากระบบ" variant="secondary" onClick={signOutAndClearDrafts} className="md:hidden" />
           </div>
         </div>

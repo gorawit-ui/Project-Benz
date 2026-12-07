@@ -85,21 +85,6 @@ export default function ReportBugButton() {
 
   return (
     <>
-      {/* Bottom-right, above the 64px mobile tab bar. Pages with a sticky
-          action bar leave the right 4.5rem free for it. */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="ติดต่อเบนซ์เพื่อแจ้งปัญหา"
-        aria-haspopup="dialog"
-        className="group fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 z-40 flex h-16 w-16 items-center justify-center rounded-full outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:ring-[3px] focus-visible:ring-[var(--brand)] active:translate-y-0 active:scale-95 md:bottom-4 md:right-4 md:h-[4.5rem] md:w-[4.5rem]"
-      >
-        <span className="pointer-events-none absolute -top-8 right-0 whitespace-nowrap rounded-[8px] bg-[var(--surface)] px-2.5 py-1 text-[12px] font-bold text-[var(--brand-deep)] shadow-[var(--overlay-shadow)] transition-all duration-200 md:translate-y-1 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 md:group-focus-visible:translate-y-0 md:group-focus-visible:opacity-100">
-          ติดต่อเบนซ์
-        </span>
-        <BilliMascot mood="idle" size="sm" decorative className="billi-mascot--contact w-14 md:w-16" />
-      </button>
-
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-4">
           {/* dimmed backdrop */}
