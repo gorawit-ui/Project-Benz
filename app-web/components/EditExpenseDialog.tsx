@@ -6,6 +6,7 @@ import { ACC_NAME_OPTIONS, CATEGORY_OPTIONS, getAccNameForCategory } from "@/lib
 import { DOCUMENT_TYPES, FUND_TYPES } from "@/lib/expenseInput";
 import ComboBox from "./ComboBox";
 import ReceiptViewer from "./ReceiptViewer";
+import { ActionButton, CategoryIcon, DocTypeIcon, FieldRow, GroupTitle, Icon, IconButton, Notice, rowInputClass } from "./ui";
 
 type Fields = {
   fundType: FundType;
@@ -103,132 +104,143 @@ export default function EditExpenseDialog({
     }
   }
 
-  const inputClass =
-    "mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
-  const labelClass = "block text-xs font-semibold text-zinc-700";
+  const selectClass = `${rowInputClass} cursor-pointer appearance-none !pr-7`;
+  const amountClass = `${rowInputClass} tabular-nums`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--scrim)] md:items-center md:p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-expense-title"
-        className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:max-w-2xl sm:rounded-2xl sm:p-6"
+        className="flex max-h-[calc(100dvh-24px)] w-full max-w-[520px] flex-col rounded-t-[24px] bg-[var(--surface)] shadow-[var(--overlay-shadow)] md:max-h-[calc(100dvh-32px)] md:max-w-[700px] md:rounded-[24px]"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="edit-expense-title" className="text-lg font-bold text-zinc-900">
-              แก้ไขรายการ {row.id}
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-500">บันทึกแล้วรายการจะกลับไปที่ “รอตรวจ” อีกครั้ง</p>
-          </div>
-          <button type="button" onClick={onClose} className="min-h-11 min-w-11 rounded-lg text-zinc-500 hover:bg-zinc-100" aria-label="ปิด">
-            ✕
-          </button>
+        <div aria-hidden="true" className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-[7px] bg-[#7A8C87] md:hidden" />
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2">
+          <h2 id="edit-expense-title" className="min-w-0 text-[19px] font-bold text-[var(--ink)] md:text-[21px]">
+            แก้ไขรายการ {row.id}
+          </h2>
+          <IconButton icon="close" label="ปิด" variant="secondary" onClick={onClose} />
         </div>
 
-        {row.note && (
-          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-            <span className="font-semibold">เหตุผลที่ต้องแก้ไข:</span> {row.note}
-          </p>
-        )}
-        {row.receiptFileLink && (
-          <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50/70 p-2.5">
-            <ReceiptViewer link={row.receiptFileLink} label="ใบเสร็จ" />
-          </div>
-        )}
+        <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
+            <p className="text-[13px] text-[var(--muted)]">บันทึกแล้วรายการจะกลับไปที่ “รอตรวจ” อีกครั้ง</p>
+            {row.note && (
+              <Notice tone="error" title="เหตุผลที่ต้องแก้ไข">
+                {row.note}
+              </Notice>
+            )}
+            {row.receiptFileLink && (
+              <ReceiptViewer link={row.receiptFileLink} label="ใบเสร็จ" name={row.documentNumber ? `ใบเสร็จ ${row.documentNumber}` : undefined} />
+            )}
 
-        <form onSubmit={save} className="mt-4 space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className={labelClass}>
-              ประเภทเงิน
-              <select ref={firstFieldRef} className={inputClass} value={form.fundType} onChange={(e) => set("fundType", e.target.value as FundType)}>
-                {FUND_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
-            <label className={labelClass}>
-              ประเภทเอกสาร
-              <select className={inputClass} value={form.documentType} onChange={(e) => set("documentType", e.target.value as DocumentType)}>
-                {DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
-            <label className={labelClass}>
-              วันที่ในบิล
-              <input required type="date" className={inputClass} value={form.billDate} onChange={(e) => set("billDate", e.target.value)} />
-            </label>
-            <label className={labelClass}>
-              เลขที่เอกสาร
-              <input required className={inputClass} value={form.documentNumber} onChange={(e) => set("documentNumber", e.target.value)} />
-            </label>
-            <label className={labelClass}>
-              ชื่อซัพพลายเออร์ (ไทย)
-              <input required className={inputClass} value={form.supplierNameTh} onChange={(e) => set("supplierNameTh", e.target.value)} />
-            </label>
-            <label className={labelClass}>
-              ชื่อซัพพลายเออร์ (English)
-              <input className={inputClass} value={form.supplierNameEn} onChange={(e) => set("supplierNameEn", e.target.value)} />
-            </label>
-          </div>
-          <label className={labelClass}>
-            รายละเอียดค่าใช้จ่าย
-            <textarea required rows={2} className={inputClass} value={form.expenseDetail} onChange={(e) => set("expenseDetail", e.target.value)} />
-          </label>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelClass} htmlFor="edit-category">หมวดหมู่ (ตาม Odoo)</label>
-              <ComboBox
-                id="edit-category"
-                className={inputClass}
-                options={CATEGORY_OPTIONS}
-                value={form.odooCategory}
-                onChange={(value) => {
-                  set("odooCategory", value);
-                  const paired = getAccNameForCategory(value);
-                  if (paired) set("accName", paired);
-                }}
-                required
-              />
-            </div>
-            <div>
-              <label className={labelClass} htmlFor="edit-acc">ชื่อบัญชี (Acc name)</label>
-              <ComboBox id="edit-acc" className={inputClass} options={ACC_NAME_OPTIONS} value={form.accName} onChange={(value) => set("accName", value)} />
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <label className={labelClass}>
-              ก่อน VAT
-              <input required inputMode="decimal" className={inputClass} value={form.amountBeforeVat} onChange={(e) => set("amountBeforeVat", e.target.value)} />
-            </label>
-            <label className={labelClass}>
-              VAT
-              <input required inputMode="decimal" className={inputClass} value={form.vatAmount} onChange={(e) => set("vatAmount", e.target.value)} />
-            </label>
-            <label className={labelClass}>
-              ยอดรวม
-              <input required inputMode="decimal" className={inputClass} value={form.grandTotal} onChange={(e) => set("grandTotal", e.target.value)} />
-            </label>
-          </div>
-          <label className={labelClass}>
-            เลขที่ PO (ถ้ามี)
-            <input className={inputClass} value={form.poNumber} onChange={(e) => set("poNumber", e.target.value)} />
-          </label>
+            <section className="pt-2">
+              <GroupTitle number="1" title="ประเภทเงินและหมวดหมู่" />
+              <FieldRow label="ประเภทเงิน" htmlFor="edit-fund">
+                <span className="relative block w-full">
+                  <select id="edit-fund" ref={firstFieldRef} className={selectClass} value={form.fundType} onChange={(e) => set("fundType", e.target.value as FundType)}>
+                    {FUND_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                  <Chevron />
+                </span>
+              </FieldRow>
+              <FieldRow label="หมวดหมู่ (ตาม Odoo)" htmlFor="edit-category" stacked>
+                <div className="flex items-center gap-2">
+                  <CategoryIcon category={form.odooCategory} size={28} />
+                  <div className="min-w-0 flex-1">
+                    <ComboBox
+                      id="edit-category"
+                      className={`${rowInputClass} !text-left font-bold`}
+                      options={CATEGORY_OPTIONS}
+                      value={form.odooCategory}
+                      onChange={(value) => {
+                        set("odooCategory", value);
+                        const paired = getAccNameForCategory(value);
+                        if (paired) set("accName", paired);
+                      }}
+                      required
+                    />
+                  </div>
+                </div>
+              </FieldRow>
+              <FieldRow label="ประเภทเอกสาร" htmlFor="edit-doc-type">
+                <DocTypeIcon type={form.documentType} className="text-[var(--muted)]" />
+                <span className="relative block w-full">
+                  <select id="edit-doc-type" className={selectClass} value={form.documentType} onChange={(e) => set("documentType", e.target.value as DocumentType)}>
+                    {DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                  <Chevron />
+                </span>
+              </FieldRow>
+              <FieldRow label="ชื่อบัญชี (Acc name)" htmlFor="edit-acc" stacked>
+                <ComboBox id="edit-acc" className={`${rowInputClass} !text-left font-bold`} options={ACC_NAME_OPTIONS} value={form.accName} onChange={(value) => set("accName", value)} />
+              </FieldRow>
+            </section>
 
-          {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-          <div className="flex gap-2 pt-1">
-            <button type="button" onClick={onClose} className="min-h-11 flex-1 rounded-lg border border-zinc-300 px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
-              ยกเลิก
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="min-h-11 flex-[2] rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-            >
+            <section className="pt-2">
+              <GroupTitle number="2" title="ผู้ขายและเอกสาร" />
+              <FieldRow label="ชื่อซัพพลายเออร์ (ไทย)" htmlFor="edit-supplier-th">
+                <input id="edit-supplier-th" required className={rowInputClass} value={form.supplierNameTh} onChange={(e) => set("supplierNameTh", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="ชื่อซัพพลายเออร์ (English)" htmlFor="edit-supplier-en">
+                <input id="edit-supplier-en" className={rowInputClass} value={form.supplierNameEn} onChange={(e) => set("supplierNameEn", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="รายละเอียดค่าใช้จ่าย" htmlFor="edit-detail" stacked>
+                <textarea id="edit-detail" required rows={2} className={`${rowInputClass} resize-y`} value={form.expenseDetail} onChange={(e) => set("expenseDetail", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="วันที่ในบิล" htmlFor="edit-bill-date">
+                <input id="edit-bill-date" required type="date" className={rowInputClass} value={form.billDate} onChange={(e) => set("billDate", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="เลขที่เอกสาร" htmlFor="edit-doc-no">
+                <input id="edit-doc-no" required className={rowInputClass} value={form.documentNumber} onChange={(e) => set("documentNumber", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="เลขที่ PO (ถ้ามี)" htmlFor="edit-po">
+                <input id="edit-po" className={rowInputClass} value={form.poNumber} onChange={(e) => set("poNumber", e.target.value)} />
+              </FieldRow>
+            </section>
+
+            <section className="pt-2">
+              <GroupTitle number="3" title="ยอดเงิน" />
+              <FieldRow label="ก่อน VAT" htmlFor="edit-before-vat">
+                <span className="text-[16px] text-[var(--muted)]" aria-hidden="true">฿</span>
+                <input id="edit-before-vat" required inputMode="decimal" className={amountClass} value={form.amountBeforeVat} onChange={(e) => set("amountBeforeVat", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="VAT" htmlFor="edit-vat">
+                <span className="text-[16px] text-[var(--muted)]" aria-hidden="true">฿</span>
+                <input id="edit-vat" required inputMode="decimal" className={amountClass} value={form.vatAmount} onChange={(e) => set("vatAmount", e.target.value)} />
+              </FieldRow>
+              <FieldRow label="ยอดรวม" htmlFor="edit-total">
+                <span className="text-[16px] text-[var(--muted)]" aria-hidden="true">฿</span>
+                <input id="edit-total" required inputMode="decimal" className={`${amountClass} font-bold`} value={form.grandTotal} onChange={(e) => set("grandTotal", e.target.value)} />
+              </FieldRow>
+            </section>
+          </div>
+
+          <div className="grid shrink-0 gap-1 border-t border-[var(--line)] px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-2">
+            {error && (
+              <Notice tone="error" role="alert" className="mb-1">
+                {error}
+              </Notice>
+            )}
+            <ActionButton type="submit" size="lg" disabled={saving} className="w-full">
               {saving ? "กำลังบันทึก..." : "บันทึกการแก้ไขและส่งตรวจใหม่"}
-            </button>
+            </ActionButton>
+            <ActionButton type="button" variant="ghost" onClick={onClose} className="w-full">
+              ยกเลิก
+            </ActionButton>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+function Chevron() {
+  return (
+    <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-[var(--ink)]">
+      <Icon name="chevron-down" size={18} />
+    </span>
   );
 }

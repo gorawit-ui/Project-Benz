@@ -15,7 +15,16 @@ const MOCKS = { needsFixExtra: [crossMonthItem()] };
 
 const rows = baseRows();
 const pending = rows.filter((r) => r.status === "รอตรวจ");
-const rowCard = (page, id) => page.locator("div.rounded-xl", { has: page.locator("dd", { hasText: new RegExp(`^${id}$`) }) });
+/** The bill's list card (mobile: the whole card; desktop: the entry in the left-hand list). */
+const rowCard = (page, id) => page.locator(`[data-review-card="${id}"]`);
+/** Where the bill's fields, หมายเหตุ and actions are: the card on mobile, the right-hand preview on desktop (chosen first). */
+async function rowDetail(page, id) {
+  const d = page.locator(`[data-review-detail="${id}"]`);
+  if (!(await d.count())) await rowCard(page, id).locator("button[aria-pressed]").click();
+  await d.waitFor();
+  return d;
+}
+const needsFixCard = (page, id) => page.locator(`[data-needs-fix-card="${id}"]`);
 const statusPosts = (state) => reqs(state, "POST", /^\/api\/expenses\/[^/]+\/status$/);
 
 async function openReview(t) {
@@ -31,7 +40,7 @@ export const suite = {
       area: "Review",
       scenario: "Pending list renders with tabs and duplicate badge",
       steps: "Open /review",
-      expected: "5 รอตรวจ cards; tab รอตรวจ selected, 'ต้องแก้ไข (2)' tab; '⚠️ อาจซ้ำกับ GM-0141' badge on GM-0149; receipt thumbnails",
+      expected: "5 รอตรวจ cards; tab รอตรวจ selected, 'ต้องแก้ไข (2)' tab; 'อาจซ้ำกับ GM-0141' badge on GM-0149; receipt thumbnails",
       open: { mocks: MOCKS },
       async run(t) {
         const { page } = t;
@@ -39,7 +48,7 @@ export const suite = {
         for (const r of pending) assert(await rowCard(page, r.id).isVisible(), `card ${r.id} missing`);
         assertEq(await page.getByRole("tab", { name: "รอตรวจ" }).getAttribute("aria-selected"), "true", "รอตรวจ tab selected");
         await page.getByRole("tab", { name: "ต้องแก้ไข (2)" }).waitFor();
-        assert(await rowCard(page, `${P}-0149`).getByText(`⚠️ อาจซ้ำกับ ${P}-0141`).isVisible(), "duplicate badge missing on 0149");
+        assert(await rowCard(page, `${P}-0149`).getByText(`อาจซ้ำกับ ${P}-0141`).isVisible(), "duplicate badge missing on 0149");
         assert(await t.visibleText("เลือกทั้งหมด (5 รายการ)"), "select-all label");
         const imgs = await page.locator('img[alt="ใบเสร็จ"]').count();
         await t.shot("list", { fullPage: true });
@@ -50,7 +59,7 @@ export const suite = {
       key: "rev-bulk-approve",
       area: "Review",
       scenario: "Bulk select + approve",
-      steps: "Tick 2 cards → check counter → อนุมัติที่เลือก (2) → also try select-all on/off",
+      steps: "Tick 2 cards → check counter → ตรวจแล้วที่เลือก (2) → also try select-all on/off",
       expected: "'เลือกแล้ว 2/5'; 2 status POSTs {status:'ตรวจแล้ว', monthTab}; toast 'อนุมัติเรียบร้อย 2 รายการ'; 3 cards left; select-all toggles 3/3 ↔ none",
       open: { mocks: MOCKS },
       async run(t) {
@@ -59,7 +68,7 @@ export const suite = {
         await page.getByLabel(`เลือกรายการของ ${pending[0].supplierNameTh}`).check();
         await page.getByLabel(`เลือกรายการของ ${pending[2].supplierNameTh}`).check();
         await t.waitText("เลือกแล้ว 2/5");
-        await page.getByRole("button", { name: "อนุมัติที่เลือก (2)" }).click();
+        await page.getByRole("button", { name: "ตรวจแล้วที่เลือก (2)" }).click();
         await t.waitText("อนุมัติเรียบร้อย 2 รายการ");
         await t.shot("toast");
         const posts = statusPosts(state);
@@ -77,7 +86,7 @@ export const suite = {
       key: "rev-bulk-partial-fail",
       area: "Review",
       scenario: "Bulk approve where one row fails tells the reviewer",
-      steps: "Status POST for GM-0150 answers 500 → tick GM-0151 + GM-0150 → อนุมัติที่เลือก (2)",
+      steps: "Status POST for GM-0150 answers 500 → tick GM-0151 + GM-0150 → ตรวจแล้วที่เลือก (2)",
       expected: "Error 'อนุมัติไม่สำเร็จ 1 จาก 2 รายการ …' stays visible; GM-0150 still pending",
       bug: true,
       open: {
@@ -94,7 +103,7 @@ export const suite = {
         await openReview(t);
         await page.getByLabel(`เลือกรายการของ ${pending[0].supplierNameTh}`).check();
         await page.getByLabel(`เลือกรายการของ ${pending[1].supplierNameTh}`).check();
-        await page.getByRole("button", { name: "อนุมัติที่เลือก (2)" }).click();
+        await page.getByRole("button", { name: "ตรวจแล้วที่เลือก (2)" }).click();
         await t.waitText("อนุมัติเรียบร้อย 1 รายการ");
         await page.waitForTimeout(800);
         const err = await t.visibleText("อนุมัติไม่สำเร็จ 1 จาก 2");
@@ -113,7 +122,7 @@ export const suite = {
       async run(t) {
         const { page, state } = t;
         await openReview(t);
-        const c = rowCard(page, pending[0].id);
+        const c = await rowDetail(page, pending[0].id);
         await c.getByRole("button", { name: "ต้องแก้ไข", exact: true }).click();
         await t.waitText("ใส่เหตุผลที่ต้องแก้ไขในช่องหมายเหตุก่อน");
         await page.waitForTimeout(300);
@@ -146,9 +155,9 @@ export const suite = {
         const nf = rows.find((r) => r.status === "ต้องแก้ไข");
         assert(await t.visibleText(nf.note), "0144 reason missing");
         assert(await t.visibleText("ยอดในระบบไม่ตรงกับบิล"), "cross-month reason missing");
-        assert(await t.visibleText(`${P}-0118 · ${MONTHS[1]}`), "cross-month item month label missing");
+        assert(await needsFixCard(page, `${P}-0118`).locator("dd", { hasText: MONTHS[1] }).isVisible(), "cross-month item month label missing");
         await t.shot("tab", { fullPage: true });
-        await page.locator("div.rounded-xl", { hasText: nf.id }).getByRole("button", { name: "แก้ไขแล้วส่งตรวจใหม่" }).click();
+        await needsFixCard(page, nf.id).getByRole("button", { name: "แก้ไขแล้วส่งตรวจใหม่" }).click();
         const dlg = page.getByRole("dialog", { name: `แก้ไขรายการ ${nf.id}` });
         await dlg.waitFor();
         assert(await dlg.getByText(nf.note).isVisible(), "reason not shown in dialog");
@@ -161,7 +170,7 @@ export const suite = {
         assert(patch, "no PATCH");
         assertEq([patch.json.monthTab, patch.json.fields.grandTotal, typeof patch.json.fields.amountBeforeVat], [MONTHS[0], 1900, "number"], "PATCH body");
         await page.waitForTimeout(500);
-        assert(!(await page.locator("div.rounded-xl", { hasText: nf.id }).count()), "edited item still in ต้องแก้ไข tab");
+        assert(!(await needsFixCard(page, nf.id).count()), "edited item still in ต้องแก้ไข tab");
         await page.getByRole("tab", { name: /^รอตรวจ/ }).click();
         await t.waitText(nf.supplierNameTh);
         return "reasons + months shown; PATCH with numeric fields; dialog closed; item moved back to รอตรวจ";
@@ -242,6 +251,57 @@ export const suite = {
       },
     },
     {
+      key: "rev-empty",
+      area: "Review",
+      scenario: "Nothing to review / nothing to fix shows the empty illustrations",
+      steps: "GET /api/expenses answers no rows and needs-fix no items → open /review → open ต้องแก้ไข tab",
+      expected: "'ตรวจครบทุกรายการแล้ว' empty state; ต้องแก้ไข tab shows 'ไม่มีรายการที่ต้องแก้ไข'",
+      open: {
+        mocks: {
+          override: async ({ p, method, json }) => {
+            if (p === "/api/expenses" && method === "GET") { await json({ rows: [] }); return true; }
+            if (p === "/api/expenses/needs-fix") { await json({ items: [] }); return true; }
+            return false;
+          },
+        },
+      },
+      async run(t) {
+        const { page } = t;
+        await t.go("/review");
+        await t.waitText("ตรวจครบทุกรายการแล้ว", 30e3);
+        await t.shot("pending");
+        await page.getByRole("tab", { name: /ต้องแก้ไข/ }).click();
+        await t.waitText("ไม่มีรายการที่ต้องแก้ไข");
+        await t.shot("needs-fix");
+        return "both empty states shown";
+      },
+    },
+    {
+      key: "rev-load-error",
+      area: "Review",
+      scenario: "List that fails to load offers a retry",
+      steps: "First GET /api/expenses answers 500 → open /review → press ลองใหม่",
+      expected: "Error notice with ลองใหม่; after retry the pending list loads",
+      open: {
+        mocks: {
+          ...MOCKS,
+          override: async ({ p, method, state, json }) => {
+            if (p === "/api/expenses" && method === "GET" && !state.failedOnce) { state.failedOnce = true; await json({ error: "โหลดข้อมูลไม่สำเร็จ" }, 500); return true; }
+            return false;
+          },
+        },
+      },
+      async run(t) {
+        const { page } = t;
+        await t.go("/review");
+        await t.waitText("ลองใหม่เพื่อโหลดรายการตรวจทานอีกครั้ง", 30e3);
+        await t.shot("error");
+        await page.getByRole("button", { name: "ลองใหม่" }).click();
+        await t.waitText(pending[0].supplierNameTh);
+        return "error shown; retry loads the list";
+      },
+    },
+    {
       key: "rev-approve-error",
       area: "Review",
       scenario: "A failed single approve keeps the list usable",
@@ -260,7 +320,7 @@ export const suite = {
       async run(t) {
         const { page } = t;
         await openReview(t);
-        await rowCard(page, pending[0].id).getByRole("button", { name: "ตรวจแล้ว", exact: true }).click();
+        await (await rowDetail(page, pending[0].id)).getByRole("button", { name: "ตรวจแล้ว", exact: true }).click();
         await t.waitText("อัปเดตสถานะไม่สำเร็จ");
         const cards = await page.locator("dd", { hasText: new RegExp(`^${P}-01\\d\\d$`) }).count();
         await t.shot("error");
