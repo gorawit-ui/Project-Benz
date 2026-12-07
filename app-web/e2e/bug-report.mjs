@@ -12,7 +12,7 @@ async function openSheet(t) {
   await t.page.getByRole("button", { name: "ติดต่อเบนซ์เพื่อแจ้งปัญหา" }).click();
   await t.waitText("แจ้งปัญหา / บัค");
 }
-const sendBtn = (page) => page.getByRole("button", { name: "ส่งไปที่ Slack" });
+const sendBtn = (page) => page.getByRole("button", { name: "ส่ง", exact: true });
 
 export const suite = {
   name: "bug report",
@@ -21,7 +21,7 @@ export const suite = {
       key: "bug-empty",
       area: "Bug report",
       scenario: "Empty / blank message is not sent",
-      steps: "Tap Billi → ส่งไปที่ Slack with empty text → type only spaces → send",
+      steps: "Tap Billi → ส่ง with empty text → type only spaces → send",
       expected: "Empty: browser 'required' blocks it, nothing sent; spaces: 'กรุณาอธิบายปัญหาที่เจอ' error, nothing sent",
       async run(t) {
         const { page, state } = t;
@@ -32,6 +32,8 @@ export const suite = {
         await page.locator("textarea").fill("   ");
         await sendBtn(page).click();
         await t.waitText("กรุณาอธิบายปัญหาที่เจอ");
+        assertEq(await page.locator("textarea").getAttribute("aria-invalid"), "true", "aria-invalid");
+        await t.shot("empty-error");
         assertEq(reqs(state, "POST", "/api/report-bug").length, 0, "requests");
         return `empty → native "${msg}"; spaces → 'กรุณาอธิบายปัญหาที่เจอ'; nothing sent`;
       },
@@ -40,8 +42,8 @@ export const suite = {
       key: "bug-send",
       area: "Bug report",
       scenario: "Send a report with a screenshot",
-      steps: "Tap Billi → type message → attach screenshot → ส่งไปที่ Slack",
-      expected: "POST /api/report-bug multipart {message, screenshot}; 'ส่งแล้ว! เบนซ์จะเห็นข้อความนี้ใน Slack'; sheet closes by itself",
+      steps: "Tap Billi → type message → attach screenshot → ส่ง",
+      expected: "POST /api/report-bug multipart {message, screenshot}; 'ส่งแล้ว ขอบคุณนะ' with Billi; sheet closes by itself",
       async run(t) {
         const { page, state } = t;
         await openSheet(t);
@@ -50,7 +52,7 @@ export const suite = {
         await page.locator('input[type="file"][accept="image/*"]:not([capture])').last().setInputFiles({ name: "screen.jpg", mimeType: "image/jpeg", buffer: t.receipts.rcpt7eleven });
         await t.waitText("screen.jpg");
         await sendBtn(page).click();
-        await t.waitText("ส่งแล้ว! เบนซ์จะเห็นข้อความนี้ใน Slack");
+        await t.waitText("ส่งแล้ว ขอบคุณนะ");
         await t.shot("sent");
         const mp = reqs(state, "POST", "/api/report-bug")[0].multipart;
         assertEq(mp.fields.message, text, "message");
@@ -68,6 +70,7 @@ export const suite = {
       async run(t) {
         const { page } = t;
         await openSheet(t);
+        await t.shot("sheet");
         await page.locator("textarea").fill("draft");
         await page.getByRole("button", { name: "ปิด" }).click();
         await page.getByText("แจ้งปัญหา / บัค").waitFor({ state: "detached" });

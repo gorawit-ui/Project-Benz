@@ -72,8 +72,8 @@ export const suite = {
       key: "login-page",
       area: "Login",
       scenario: "Unauthenticated user is sent to /login; AccessDenied banner",
-      steps: "No session → open / → then open /login?error=AccessDenied",
-      expected: "Redirect to /login with Google button; AccessDenied shows the Thai 'no permission' message",
+      steps: "No session → open / → then open /login?error=AccessDenied → then /login?error=SessionRequired",
+      expected: "Redirect to /login with Google button; AccessDenied shows the Thai 'no permission' message; SessionRequired shows 'ต้องเข้าสู่ระบบอีกครั้ง'",
       open: { auth: false },
       async run(t) {
         const { page } = t;
@@ -82,8 +82,12 @@ export const suite = {
         await t.waitText("เข้าสู่ระบบด้วย Google");
         assert(!(await page.locator('nav[aria-label="เมนูหลักบนมือถือ"]').count()), "nav rendered while logged out");
         await t.go("/login?error=AccessDenied");
-        await t.waitText("อีเมลนี้ยังไม่ได้รับสิทธิ์เข้าใช้งาน");
-        return "redirected to /login, Google button shown, AccessDenied banner shown, no nav/Billi while logged out";
+        await t.waitText("บัญชีนี้ยังไม่มีสิทธิ์ใช้งาน");
+        await t.shot("denied");
+        await t.go("/login?error=SessionRequired");
+        await t.waitText("ต้องเข้าสู่ระบบอีกครั้ง");
+        await t.shot("session-expired");
+        return "redirected to /login, Google button shown, AccessDenied banner shown, session-expired state shown, no nav/Billi while logged out";
       },
     },
   ],

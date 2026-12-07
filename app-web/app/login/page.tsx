@@ -2,9 +2,9 @@
 
 import { signIn, useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Image from "next/image";
 import { Suspense, useEffect, useState } from "react";
-import { BlurFade, BorderBeam, DotPattern, ShinyText } from "@/components/magic";
+import { BlurFade } from "@/components/magic";
+import { ILLUSTRATION, Notice, buttonClass } from "@/components/ui";
 
 export default function LoginPage() {
   return (
@@ -14,11 +14,19 @@ export default function LoginPage() {
   );
 }
 
+/**
+ * `?error=` values that mean an existing session ran out rather than a
+ * refused sign-in: next-auth's SessionRequired, and the token-refresh failure
+ * lib/auth.ts records. Shown as the "sign in again" state (design 97).
+ */
+const SESSION_EXPIRED_ERRORS = new Set(["SessionRequired", "RefreshAccessTokenError"]);
+
 function LoginPageContent() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
   const error = searchParams.get("error");
+  const sessionExpired = error !== null && SESSION_EXPIRED_ERRORS.has(error);
   const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
@@ -28,72 +36,73 @@ function LoginPageContent() {
   }, [status, session, router]);
 
   return (
-    <div className="relative isolate flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-10">
-      <DotPattern />
-      {/*
-       * Two panes above sm, stacked below it: the team illustration is
-       * portrait (0.89:1), which reads fine stacked on a phone but would
-       * shrink to nothing squeezed beside the form on a narrow screen — so
-       * it gets top billing on mobile and the left column on desktop.
-       */}
-      <BlurFade className="relative flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm sm:flex-row">
-        <BorderBeam />
-        <div className="flex items-center justify-center bg-emerald-50/60 p-4 sm:w-[42%] sm:p-8">
-          <Image
-            src="/team-illustration.png"
-            alt="ทีม GM & HR"
-            width={1091}
-            height={1223}
-            // Real display width is much smaller than the source, so sizes
-            // tells next/image which resized variant to actually serve.
-            sizes="(min-width: 640px) 260px, 150px"
-            className="h-auto w-full max-w-[150px] sm:max-w-[260px]"
-            priority
+    // The root layout reserves 5rem under <main> for the mobile tab bar,
+    // which isn't rendered while signed out; subtract it so the card sits
+    // in the visual middle of the screen.
+    <div className="mx-auto grid min-h-[calc(100dvh-5rem)] w-full max-w-[490px] content-center gap-3.5 p-[22px] md:min-h-[100dvh] md:max-w-[1100px] md:grid-cols-[1.1fr_0.9fr] md:items-center md:gap-6">
+      <div className="overflow-hidden rounded-[24px] bg-[#E1EFE8]">
+        {/* Two crops of the same scene: wide for the desktop column, closer
+            for the phone where it sits above the sign-in group. */}
+        <picture>
+          <source media="(min-width: 1024px)" srcSet="/ui/login/login-hero-desktop.webp" />
+          <img
+            src="/ui/login/login-hero-mobile.webp"
+            alt="ทีมงานและบิลลี่กำลังถ่ายรูปใบเสร็จ"
+            width={1170}
+            height={900}
+            fetchPriority="high"
+            className="block aspect-[12/10] max-h-[46dvh] w-full object-cover md:aspect-[4/3] md:max-h-[60dvh]"
           />
-        </div>
+        </picture>
+      </div>
 
-        <div className="flex-1 p-6 text-center sm:p-10 sm:text-left">
-          <div>
-            <p className="text-3xl">🍃</p>
-            <h1 className="mt-1 text-2xl font-bold text-emerald-800">TDFB Expense Tracking</h1>
-            <p className="mt-1 text-sm text-zinc-500">
-              <ShinyText>ยินดีต้อนรับ! บันทึกง่าย ตรวจสอบได้ทุกบิล</ShinyText>
-              <br />
-              เงินสดย่อย / เงินทดรองจ่าย ของทีม
-            </p>
+      <BlurFade as="section" className="grid gap-3.5 rounded-[22px] bg-[var(--surface)] p-4">
+        {sessionExpired ? (
+          <div className="grid justify-items-center gap-2 pt-1 text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element -- static illustration */}
+            <img src={ILLUSTRATION.session} alt="" width={112} height={112} className="h-28 w-28 object-contain" />
+            <h1 className="text-[22px] font-bold leading-snug text-[var(--ink)]">ต้องเข้าสู่ระบบอีกครั้ง</h1>
+            <p className="text-[15px] text-[var(--ink)]">เพื่อความปลอดภัย ระบบออกจากบัญชีอัตโนมัติ เข้าสู่ระบบอีกครั้งเพื่อทำงานต่อ</p>
           </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element -- tiny static logo */}
+            <img src="/ui/tdfb-logo.png" alt="โลโก้ TDFB" width={46} height={46} className="h-[46px] w-[46px] shrink-0 rounded-[10px]" />
+            <h1 className="text-[27px] font-bold leading-tight text-[var(--ink)]">TDFB Expense</h1>
+          </div>
+        )}
 
-          {error && (
-            <p className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error === "AccessDenied"
-                ? "อีเมลนี้ยังไม่ได้รับสิทธิ์เข้าใช้งาน — รองรับเฉพาะอีเมล @tdfb.co ที่ถูกเพิ่มเข้าทีมในระบบแล้วเท่านั้น ติดต่อผู้ดูแลระบบหากคิดว่าควรมีสิทธิ์"
-                : "เข้าสู่ระบบไม่สำเร็จ 😅 ลองใหม่อีกทีนะ"}
-            </p>
+        {error && !sessionExpired && (
+          <Notice tone="error" role="alert">
+            {error === "AccessDenied"
+              ? "บัญชีนี้ยังไม่มีสิทธิ์ใช้งาน — ใช้อีเมล @tdfb.co ที่อยู่ในทีม หรือติดต่อเบนซ์"
+              : "เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้ง"}
+          </Notice>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            setSigningIn(true);
+            signIn("google", { callbackUrl: "/" });
+          }}
+          disabled={signingIn}
+          className={buttonClass("primary", "lg", "w-full active:scale-[0.97] disabled:active:scale-100")}
+        >
+          {signingIn ? (
+            <>
+              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+              กำลังพาไปหน้า Google...
+            </>
+          ) : (
+            "เข้าสู่ระบบด้วย Google"
           )}
+        </button>
 
-          <button
-            onClick={() => {
-              setSigningIn(true);
-              signIn("google", { callbackUrl: "/" });
-            }}
-            disabled={signingIn}
-            className="mt-8 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-3 font-medium text-white transition-all duration-150 hover:bg-emerald-800 active:scale-[0.97] active:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-70 disabled:active:scale-100"
-          >
-            {signingIn ? (
-              <>
-                <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                </svg>
-                กำลังพาไปหน้า Google...
-              </>
-            ) : (
-              "เข้าสู่ระบบด้วย Google"
-            )}
-          </button>
-
-          <p className="mt-4 text-xs text-zinc-500">รองรับเฉพาะอีเมล @tdfb.co</p>
-        </div>
+        <p className="text-center text-[13px] text-[var(--muted)]">ใช้ได้เฉพาะอีเมล @tdfb.co</p>
       </BlurFade>
     </div>
   );

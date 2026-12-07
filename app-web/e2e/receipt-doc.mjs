@@ -5,7 +5,7 @@
  */
 import { assert, assertEq, isMain, runSuites } from "./lib/harness.mjs";
 import { reqs } from "./lib/mocks.mjs";
-import { MONTHS, P, TEMPLATES, lastMonthCashBill, Y, M, TODAY, pad } from "./lib/fixtures.mjs";
+import { MONTHS, P, TEMPLATES, TINY_PDF, lastMonthCashBill, Y, M, TODAY, pad } from "./lib/fixtures.mjs";
 
 const MOCKS = { lastMonthRows: [lastMonthCashBill()] };
 const BAHT = [
@@ -75,8 +75,8 @@ export const suite = {
         const wrong = [];
         for (const [n, words] of BAHT) {
           await amountInput(page).fill(n);
-          const shown = await page.locator("p", { hasText: /บาท/ }).filter({ hasText: /^\(/ }).first().textContent().catch(() => "");
-          if (shown !== `(${words})`) wrong.push(`${n} → ${shown || "(nothing)"}`);
+          const shown = await page.locator("#rd-amount-words").textContent({ timeout: 2e3 }).catch(() => "");
+          if (shown !== words) wrong.push(`${n} → ${shown || "(nothing)"}`);
         }
         assert(!wrong.length, `wrong baht text: ${wrong.join("; ")}`);
         return `all ${BAHT.length} amounts read correctly`;
@@ -87,7 +87,7 @@ export const suite = {
       area: "Receipt doc",
       scenario: "Link last month's cash bill → generate → success card in view",
       steps: `Pick saved payee → detail + 1500 → 'ผูกกับบิลเงินสด' lists this month's ${P}-0151 and last month's ${P}-0120 → pick ${P}-0120 → สร้างเอกสารรับเงิน (.pdf)`,
-      expected: `Both cash bills offered; POST multipart has expenseRowId ${P}-0120 + monthTab ${MONTHS[1]} + idCardFileId; success card 'เอกสารพร้อมแล้ว!' scrolled into the viewport; download filename payee_detail_1500บาท_YYYYMMDD.pdf; 'บันทึกลิงก์ในรายการ ${P}-0120 แล้ว'`,
+      expected: `Both cash bills offered; POST multipart has expenseRowId ${P}-0120 + monthTab ${MONTHS[1]} + idCardFileId; success card 'เอกสารพร้อมแล้ว!' scrolled into the viewport; download filename payee_detail_1500บาท_YYYYMMDD.pdf; 'ผูกกับรายการ ${P}-0120 แล้ว'; 'เปิดใน Drive' + 'เปิดโฟลเดอร์รวมหลักฐาน'`,
       open: { mocks: MOCKS },
       async run(t) {
         const { page, state } = t;
@@ -108,11 +108,76 @@ export const suite = {
         assert(box && box.y >= 0 && box.y + box.height <= vp.height, `success card not in viewport (y=${box?.y}, viewport ${vp.height})`);
         const f = reqs(state, "POST", "/api/receipt-doc")[0].multipart.fields;
         assertEq([f.expenseRowId, f.monthTab, f.idCardFileId, f.amountNumber, f.idNumber], [`${P}-0120`, MONTHS[1], TEMPLATES[0].idCardFileId, "1500", TEMPLATES[0].idNumber], "multipart fields");
-        const dl = await page.getByRole("link", { name: "ดาวน์โหลดเอกสารรับเงิน (.pdf)" }).getAttribute("download");
+        const dl = await page.getByRole("link", { name: "ดาวน์โหลด PDF" }).getAttribute("download");
         assertEq(dl, `${TEMPLATES[0].payeeName}_ค่าจ้างทำความสะอาดคลังสินค้า WH300 (รายวัน)_1500บาท_${Y}${pad(M + 1)}${pad(TODAY)}.pdf`, "download filename");
-        assert(await t.visibleText(`บันทึกลิงก์ในรายการ ${P}-0120 แล้ว`), "linked-row confirmation missing");
-        assert(await t.visibleText("เปิดโฟลเดอร์รวม"), "bundle link missing");
+        assert(await t.visibleText(`ผูกกับรายการ ${P}-0120 แล้ว`), "linked-row confirmation missing");
+        assert(await t.visibleText("เปิดใน Drive"), "Drive link missing");
+        assert(await t.visibleText("เปิดโฟลเดอร์รวมหลักฐาน"), "bundle link missing");
         return `both cash bills offered; sent ${P}-0120 + ${MONTHS[1]}; success card in view at y=${Math.round(box.y)}; filename OK; link + bundle confirmations`;
+      },
+    },
+    {
+      key: "rd-delete-payee",
+      area: "Receipt doc",
+      scenario: "Delete a saved payee via the confirm dialog",
+      steps: "Pick นางสาวมาลี → trash button 'ลบรายชื่อ' → dialog → ยกเลิก → again → ลบรายชื่อ",
+      expected: "Dialog (role=dialog) names the payee; cancel sends nothing; confirm sends DELETE /api/payee-templates?payeeName=… and shows the toast; form fields stay filled",
+      async run(t) {
+        const { page, state } = t;
+        await openForm(t);
+        await pickPayee(page, TEMPLATES[0].payeeName);
+        await page.getByRole("button", { name: "ลบรายชื่อ" }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor();
+        assert((await dialog.textContent()).includes(TEMPLATES[0].payeeName), "dialog does not name the payee");
+        await t.shot("dialog");
+        await dialog.getByRole("button", { name: "ยกเลิก" }).click();
+        await dialog.waitFor({ state: "detached" });
+        assertEq(reqs(state, "DELETE", "/api/payee-templates").length, 0, "DELETE after cancel");
+        await page.getByRole("button", { name: "ลบรายชื่อ" }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "ลบรายชื่อ" }).click();
+        await t.waitText("ลบชื่อออกจากรายการแล้ว");
+        const del = reqs(state, "DELETE", "/api/payee-templates");
+        assertEq(del.length, 1, "DELETE requests");
+        assertEq(del[0].query.payeeName, TEMPLATES[0].payeeName, "DELETE payeeName");
+        assertEq(await page.locator("#payee-id").inputValue(), TEMPLATES[0].idNumber, "ID kept");
+        return "cancel → nothing sent; confirm → DELETE with payeeName, toast, fields kept";
+      },
+    },
+    {
+      key: "rd-drive-warning",
+      area: "Receipt doc",
+      scenario: "PDF made but the Drive upload failed",
+      steps: "Server answers the PDF with X-Drive-Upload-Error → fill form → สร้างเอกสารรับเงิน (.pdf)",
+      expected: "Success group with the amber Drive warning (reason shown) and the download button; no 'เปิดใน Drive'",
+      open: {
+        mocks: {
+          override: async ({ p, route }) => {
+            if (p !== "/api/receipt-doc") return false;
+            await route.fulfill({
+              status: 200,
+              contentType: "application/pdf",
+              body: TINY_PDF,
+              headers: { "X-Drive-Upload-Error": encodeURIComponent("Drive เต็ม"), "X-Doc-Date-Compact": `${Y}${pad(M + 1)}${pad(TODAY)}` },
+            });
+            return true;
+          },
+        },
+      },
+      async run(t) {
+        const { page } = t;
+        await openForm(t);
+        await pickPayee(page, TEMPLATES[0].payeeName);
+        await detailInput(page).fill("ค่าแรงขนของ");
+        await amountInput(page).fill("300");
+        await page.getByRole("button", { name: "สร้างเอกสารรับเงิน (.pdf)" }).click();
+        await t.waitText("อัปโหลดขึ้น Drive ไม่สำเร็จ");
+        await page.waitForTimeout(1200);
+        await t.shot("warning");
+        assert(await t.visibleText("Drive เต็ม"), "upload error reason missing");
+        assert(await page.getByRole("link", { name: "ดาวน์โหลด PDF" }).isVisible(), "download missing");
+        assert(!(await t.visibleText("เปิดใน Drive")), "Drive link shown although the upload failed");
+        return "amber warning with reason; download offered; no Drive link";
       },
     },
     {

@@ -8,6 +8,8 @@ import { formatThaiNationalId } from "@/lib/thaiId";
 import ComboBox from "./ComboBox";
 import { prepareFileForUpload } from "@/lib/imageForOcr";
 import { formatThaiMonthLabel } from "@/lib/month";
+import BilliMascot from "./BilliMascot";
+import { ActionButton, FieldRow, Group, GroupTitle, ILLUSTRATION, Icon, IconButton, Notice, buttonClass, rowInputClass } from "./ui";
 
 export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName: string }) {
   const [payeeName, setPayeeName] = useState(defaultPayeeName);
@@ -17,6 +19,8 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
   const [idCardImage, setIdCardImage] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The failed request happened while the browser was offline (design 98). */
+  const [errorOffline, setErrorOffline] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [downloadFilename, setDownloadFilename] = useState<string>("เอกสารรับเงิน.pdf");
   const [driveLink, setDriveLink] = useState<string | null>(null);
@@ -150,7 +154,7 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       // partway through this document.
       setSelectedTemplate((prev) => (prev?.payeeName === payeeName ? null : prev));
       setConfirmDeleteName(null);
-      showToast("ลบชื่อออกจากรายการแล้ว 👌");
+      showToast("ลบชื่อออกจากรายการแล้ว");
     } catch (err) {
       setTemplateNotice(err instanceof Error ? err.message : "ลบไม่สำเร็จ");
     } finally {
@@ -184,7 +188,7 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       const data = await res.json();
       setSelectedTemplate(data.template as PayeeTemplate);
       await loadTemplates();
-      showToast("บันทึกไว้แล้ว! ครั้งหน้าเลือกได้เลย 🙌");
+      showToast("บันทึกไว้แล้ว ครั้งหน้าเลือกได้เลย");
     } catch (err) {
       setTemplateNotice(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
     } finally {
@@ -235,13 +239,10 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
     return parts.length > 0 ? `${parts.join("_")}.pdf` : "เอกสารรับเงิน.pdf";
   }
 
-  const inputClass =
-    "mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600";
-  const labelClass = "block text-sm font-medium text-zinc-700";
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setErrorOffline(false);
     setDownloadUrl(null);
     setDriveLink(null);
     setBundleLink(null);
@@ -292,379 +293,416 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
       if (uploadError) setDriveWarning(decodeURIComponent(uploadError));
       if (evidenceBundleLink) setBundleLink(evidenceBundleLink);
       if (evidenceBundleError) setBundleWarning(decodeURIComponent(evidenceBundleError));
-      showToast("สร้างเอกสารเสร็จแล้ว! 🎉");
+      showToast("สร้างเอกสารเสร็จแล้ว");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
+      setErrorOffline(typeof navigator !== "undefined" && !navigator.onLine);
+      setError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย ลองใหม่อีกทีนะ");
     } finally {
       setSubmitting(false);
     }
   }
 
+  const showingTemplate = selectedTemplate !== null && selectedTemplate.payeeName === payeeName;
+  const confirmingDelete = selectedTemplate !== null && confirmDeleteName === selectedTemplate.payeeName;
+  const linkedRow = pendingRows.find((item) => item.row.id === expenseRowId)?.row ?? null;
+  const amountShown = Number.isFinite(amountNumber) && amountNumber > 0
+    ? `฿${amountNumber.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : "";
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
-      <section className="border-b border-zinc-100 pb-5">
-      <div className="mb-4 flex items-center gap-3">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-700">1</span>
-        <div><h2 className="text-base font-semibold text-zinc-900">ข้อมูลผู้รับเงิน</h2><p className="text-xs text-zinc-500">เลือกชื่อเดิมหรือกรอกข้อมูลของผู้รับเงิน</p></div>
-      </div>
-      {/* The saved-payee picker lives ON the name field rather than in a box
-          above it: choosing a saved person IS a way of filling this field, and
-          a separate control repeated the name and ID immediately below itself. */}
-      <div>
-        <label className={labelClass} htmlFor="payee-name">
-          ชื่อผู้รับเงิน
-        </label>
-        <ComboBox
-          id="payee-name"
-          className={inputClass}
-          value={payeeName}
-          onChange={handlePayeeNameChange}
-          options={templates.map((t) => ({
-            value: t.payeeName,
-            meta: formatThaiNationalId(t.idNumber),
-          }))}
-          // A national ID is a detail about the person, not a tag for them —
-          // it belongs under the name, the way a contact list reads.
-          optionLayout="stacked"
-          placeholder="พิมพ์ชื่อ หรือแตะเพื่อเลือกจากที่บันทึกไว้"
-          required
-        />
-      </div>
+    <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:items-start md:gap-[18px]">
+      <div className="grid min-w-0 gap-4">
+        <Group>
+          <GroupTitle number="1" title="ข้อมูลผู้รับเงิน" />
+          {/* The saved-payee picker lives ON the name field rather than in a box
+              above it: choosing a saved person IS a way of filling this field, and
+              a separate control repeated the name and ID immediately below itself.
+              The label floats over the left of a full-width input so the saved-
+              payee list can open at the whole row's width. */}
+          <div className="relative border-b border-[var(--line)] py-1.5">
+            <label
+              htmlFor="payee-name"
+              className="pointer-events-none absolute left-0 top-1/2 z-[1] max-w-[40%] -translate-y-1/2 text-[13px] font-bold text-[var(--ink)]"
+            >
+              ชื่อผู้รับเงิน<span className="text-[var(--danger)]"> *</span>
+            </label>
+            <ComboBox
+              id="payee-name"
+              className="block min-h-[46px] w-full min-w-0 rounded-[10px] border border-transparent bg-transparent py-2 pl-[42%] text-right text-[16px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:bg-[var(--mint)] focus:outline-none"
+              value={payeeName}
+              onChange={handlePayeeNameChange}
+              options={templates.map((t) => ({
+                value: t.payeeName,
+                meta: formatThaiNationalId(t.idNumber),
+              }))}
+              // A national ID is a detail about the person, not a tag for them —
+              // it belongs under the name, the way a contact list reads.
+              optionLayout="stacked"
+              placeholder="เลือกหรือพิมพ์ชื่อผู้รับเงิน"
+              required
+            />
+          </div>
 
-      <div>
-        <label className={labelClass} htmlFor="payee-id">
-          เลขประจำตัวประชาชน
-        </label>
-        <input
-          id="payee-id"
-          className={inputClass}
-          value={idNumber}
-          onChange={(e) => setIdNumber(e.target.value)}
-          inputMode="numeric"
-          required
-        />
-        {idNumber.replace(/\D/g, "").length === 13 && (
-          <p className="mt-1 font-mono text-xs tracking-wide text-zinc-500">
-            {formatThaiNationalId(idNumber)}
-          </p>
-        )}
+          <FieldRow
+            label="เลขบัตรประชาชน"
+            htmlFor="payee-id"
+            required
+            hint={idNumber.replace(/\D/g, "").length === 13 ? <span className="tabular-nums">{formatThaiNationalId(idNumber)}</span> : undefined}
+          >
+            <input
+              id="payee-id"
+              className={`${rowInputClass} tabular-nums`}
+              value={idNumber}
+              onChange={(e) => setIdNumber(e.target.value)}
+              inputMode="numeric"
+              placeholder="กรอกเลขบัตรประชาชน"
+              required
+            />
+          </FieldRow>
 
-        {/* Shown only once a saved payee is actually in use: this describes
-            the result of picking one, so it belongs with the filled fields. */}
-        {selectedTemplate && selectedTemplate.payeeName === payeeName && (
-          <>
-            {/* Info and action separated: the delete was previously a word
-                inside this sentence, which read as prose rather than
-                something pressable. */}
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-emerald-700">
+          {/* Shown only once a saved payee is actually in use: this describes
+              the result of picking one, so it belongs with the filled fields.
+              Info and action stay separate: the delete is its own 44px button. */}
+          {showingTemplate && selectedTemplate && (
+            <div className="mt-3 flex items-center gap-2">
+              <Notice tone="info" className="flex-1">
                 เติมจากชื่อที่บันทึกไว้
                 {selectedTemplate.idCardFileId
                   ? " · ใช้รูปบัตรเดิม ไม่ต้องแนบใหม่"
                   : " · ยังไม่มีรูปบัตรที่บันทึกไว้"}
-              </p>
-              {confirmDeleteName !== selectedTemplate.payeeName && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTemplateNotice(null);
-                    setConfirmDeleteName(selectedTemplate.payeeName);
-                  }}
-                  title={`ลบ ${selectedTemplate.payeeName} ออกจากรายการที่บันทึกไว้`}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700"
-                >
-                  {/* aria-hidden: the label right beside it already says
-                      what this does, so a screen reader announcing
-                      "wastebasket" first would just be noise. */}
-                  <span aria-hidden="true" className="text-sm leading-none">
-                    🗑️
-                  </span>
-                  ลบชื่อนี้
-                </button>
-              )}
+              </Notice>
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplateNotice(null);
+                  setConfirmDeleteName(selectedTemplate.payeeName);
+                }}
+                aria-label="ลบรายชื่อ"
+                title={`ลบ ${selectedTemplate.payeeName} ออกจากรายการที่บันทึกไว้`}
+                className={buttonClass("secondary", "md", "h-11 w-11 shrink-0 !px-0")}
+              >
+                <Icon name="delete" size={20} />
+              </button>
             </div>
+          )}
+          {templateNotice && confirmDeleteName === null && !saveAsTemplate && (
+            <p className="mt-2 flex items-center gap-1.5 text-[13px] font-bold text-[var(--danger)]">
+              <Icon name="warning" size={15} />
+              {templateNotice}
+            </p>
+          )}
+        </Group>
 
-            {confirmDeleteName === selectedTemplate.payeeName && (
-              <div className="mt-2 rounded-md border border-red-200 bg-red-50 p-2.5">
-                <p className="text-xs text-red-800">
-                  ลบ &quot;{selectedTemplate.payeeName}&quot; ออกจากรายการที่บันทึกไว้?
-                  <span className="mt-0.5 block text-red-600">
-                    ข้อมูลที่กรอกในฟอร์มนี้ยังอยู่ · บันทึกใหม่ได้ทุกเมื่อ
-                  </span>
-                </p>
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    disabled={templateBusy}
-                    onClick={() => void handleDeleteTemplate(selectedTemplate.payeeName)}
-                    className="flex-1 rounded-md bg-red-700 px-3 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none"
-                  >
-                    {templateBusy ? "กำลังลบ..." : "ยืนยันลบ"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={templateBusy}
-                    onClick={() => setConfirmDeleteName(null)}
-                    className="flex-1 rounded-md border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 sm:flex-none"
-                  >
-                    ยกเลิก
-                  </button>
-                </div>
+        <Group>
+          <GroupTitle number="2" title="รายละเอียดเอกสาร" />
+          <FieldRow label="ได้รับเงินจากบริษัทเป็นค่า" htmlFor="rd-detail" required stacked>
+            <input
+              id="rd-detail"
+              className={`${rowInputClass} !text-left`}
+              value={expenseDetail}
+              onChange={(e) => setExpenseDetail(e.target.value)}
+              placeholder="เช่น ซื้ออุปกรณ์ทำความสะอาด ที่ร้าน 7-Eleven"
+              required
+            />
+          </FieldRow>
+
+          <FieldRow label="จำนวนเงิน" htmlFor="rd-amount" required>
+            <span aria-hidden="true" className="text-[16px] font-bold text-[var(--muted)]">
+              ฿
+            </span>
+            <input
+              id="rd-amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              inputMode="decimal"
+              placeholder="0.00"
+              className={`${rowInputClass} tabular-nums`}
+              value={amountText}
+              onChange={(e) => setAmountText(e.target.value)}
+              required
+            />
+          </FieldRow>
+          {bahtText && (
+            <p id="rd-amount-words" className="pt-2 text-[13px] text-[var(--muted)]">
+              {bahtText}
+            </p>
+          )}
+        </Group>
+
+        <Group>
+          <GroupTitle number="3" title="หลักฐานและบิลเงินสด" />
+          <p className="text-[13px] font-bold text-[var(--ink)]">รูปสำเนาบัตรประชาชน</p>
+
+          {idCardImage && (
+            <div className="mt-2 flex items-center gap-3 rounded-[14px] bg-[var(--surface-subtle)] p-2.5">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-[var(--mint)] text-[var(--brand-deep)]">
+                <Icon name="image" size={20} />
+              </span>
+              <p className="min-w-0 truncate text-[13px] text-[var(--ink)]">ไฟล์ที่แนบ: {idCardImage.name}</p>
+            </div>
+          )}
+          {!idCardImage && selectedTemplate?.idCardLink && (
+            <div className="mt-2 flex items-center gap-3 rounded-[14px] bg-[var(--surface-subtle)] p-2.5">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-[var(--blue)] text-[var(--info)]">
+                <Icon name="image" size={20} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-bold text-[var(--ink)]">ใช้รูปบัตรที่บันทึกไว้</p>
+                <p className="text-[13px] text-[var(--muted)]">แนบไฟล์ใหม่ได้ถ้าต้องการเปลี่ยน</p>
               </div>
-            )}
-          </>
-        )}
-        {templateNotice && confirmDeleteName === null && (
-          <p className="mt-1.5 text-xs text-red-600">{templateNotice}</p>
-        )}
-      </div>
-      </section>
+              <a
+                href={selectedTemplate.idCardLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonClass("ghost", "md", "shrink-0 !px-3")}
+              >
+                ดูรูป
+              </a>
+            </div>
+          )}
 
-      <section className="border-b border-zinc-100 pb-5">
-      <div className="mb-4 flex items-center gap-3">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-700">2</span>
-        <div><h2 className="text-base font-semibold text-zinc-900">รายละเอียดเอกสาร</h2><p className="text-xs text-zinc-500">ระบุรายการและยอดเงินให้ตรงกับบิล</p></div>
-      </div>
-      <div>
-        <label className={labelClass}>ได้รับเงินจากบริษัทเป็นค่า</label>
-        <input
-          className={inputClass}
-          value={expenseDetail}
-          onChange={(e) => setExpenseDetail(e.target.value)}
-          placeholder="เช่น ซื้ออุปกรณ์ทำความสะอาด ที่ร้าน 7-Eleven"
-          required
-        />
-      </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => cameraInputRef.current?.click()} className={buttonClass("ghost", "md", "text-[var(--ink)]")}>
+              <Icon name="camera" size={20} />
+              ถ่ายรูปบัตร
+            </button>
+            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("ghost", "md", "text-[var(--ink)]")}>
+              <Icon name="attach" size={20} />
+              แนบไฟล์
+            </button>
+          </div>
 
-      <div>
-        <label className={labelClass} htmlFor="rd-amount">จำนวนเงิน</label>
-        <input
-          id="rd-amount"
-          type="number"
-          step="0.01"
-          min="0.01"
-          className={inputClass}
-          value={amountText}
-          onChange={(e) => setAmountText(e.target.value)}
-          required
-        />
-        {bahtText && <p className="mt-1 text-sm text-emerald-700">({bahtText})</p>}
-      </div>
-      </section>
+          {/* Rear-camera-first on mobile: accept + capture opens the camera directly. */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => setIdCardImage(e.target.files?.[0] ?? null)}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg"
+            className="hidden"
+            onChange={(e) => setIdCardImage(e.target.files?.[0] ?? null)}
+          />
 
-      <section>
-      <div className="mb-4 flex items-center gap-3">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-700">3</span>
-        <div><h2 className="text-base font-semibold text-zinc-900">หลักฐานและบิลเงินสด</h2><p className="text-xs text-zinc-500">แนบรูปบัตรและเลือกบิลเงินสดเพื่อเก็บหลักฐานเป็นชุดเดียวกัน</p></div>
-      </div>
-      <div>
-        <label className={labelClass}>รูปสำเนาบัตรประชาชน</label>
-
-        <div className="mt-1 flex flex-col gap-3 sm:flex-row">
-          <button
-            type="button"
-            onClick={() => cameraInputRef.current?.click()}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white transition-all duration-150 hover:bg-emerald-800 active:scale-[0.98] active:bg-emerald-900"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M4 8a2 2 0 0 1 2-2h1.2a2 2 0 0 0 1.66-.9l.6-.9A2 2 0 0 1 11.1 3h1.8a2 2 0 0 1 1.64.87l.6.9a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z" />
-              <circle cx="12" cy="13" r="3.6" />
-            </svg>
-            ถ่ายรูปบัตร
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] active:bg-zinc-100"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-              <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" />
-              <path d="M9 15l1.5-2 1.5 1.8L14 12l3 4" />
-              <circle cx="9.5" cy="10.5" r="1" />
-            </svg>
-            แนบไฟล์
-          </button>
-        </div>
-
-        {/* Rear-camera-first on mobile: accept + capture opens the camera directly. */}
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={(e) => setIdCardImage(e.target.files?.[0] ?? null)}
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg"
-          className="hidden"
-          onChange={(e) => setIdCardImage(e.target.files?.[0] ?? null)}
-        />
-
-        {idCardImage && <p className="mt-2 truncate text-xs text-zinc-500">ไฟล์ที่แนบ: {idCardImage.name}</p>}
-        {!idCardImage && selectedTemplate?.idCardLink && (
-          <p className="mt-2 text-xs text-emerald-700">
-            ใช้รูปบัตรที่บันทึกไว้ ·{" "}
-            <a
-              href={selectedTemplate.idCardLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2"
-            >
-              ดูรูป
-            </a>{" "}
-            · แนบไฟล์ใหม่ได้ถ้าต้องการเปลี่ยน
-          </p>
-        )}
-
-        {/* Save this person for next time. Deliberately a button rather than
-            an on-submit side effect: storing someone's ID card is not
-            something to do silently. */}
-        <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
-          <label className="flex items-start gap-2 text-sm text-zinc-700">
+          {/* Save this person for next time. Deliberately a button rather than
+              an on-submit side effect: storing someone's ID card is not
+              something to do silently. */}
+          <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px] font-bold text-[var(--ink)]">
             <input
               type="checkbox"
               checked={saveAsTemplate}
               onChange={(e) => setSaveAsTemplate(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-zinc-300 accent-emerald-600"
+              className="h-[19px] w-[19px] shrink-0 accent-[var(--brand)]"
             />
-            <span>
-              บันทึกชื่อ เลขบัตร และรูปบัตรของคนนี้ไว้ใช้ครั้งถัดไป
-              <span className="mt-0.5 block text-xs text-zinc-500">
-                ครั้งหน้าเลือกจากรายการด้านบนได้เลย ไม่ต้องกรอกใหม่
-              </span>
-            </span>
+            <span>บันทึกผู้รับเงินคนนี้ไว้ใช้ครั้งหน้า</span>
           </label>
           {saveAsTemplate && (
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <button
-                type="button"
-                onClick={() => void handleSaveTemplate()}
-                disabled={templateBusy}
-                className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {templateBusy ? "กำลังบันทึก..." : "บันทึกข้อมูลผู้รับเงิน"}
-              </button>
-              {templateNotice && <p className="text-xs text-red-600">{templateNotice}</p>}
+            <div className="grid gap-2 pb-1">
+              <p className="text-[13px] text-[var(--muted)]">เก็บชื่อ เลขบัตร และรูปบัตร ครั้งหน้าเลือกจากรายชื่อด้านบนได้เลย ไม่ต้องกรอกใหม่</p>
+              <ActionButton type="button" variant="secondary" onClick={() => void handleSaveTemplate()} disabled={templateBusy} className="w-full">
+                {templateBusy ? "กำลังบันทึก..." : "บันทึกผู้รับเงิน"}
+              </ActionButton>
+              {templateNotice && confirmDeleteName === null && (
+                <p className="flex items-center gap-1.5 text-[13px] font-bold text-[var(--danger)]">
+                  <Icon name="warning" size={15} />
+                  {templateNotice}
+                </p>
+              )}
             </div>
           )}
+
+          <FieldRow
+            label="ผูกกับบิลเงินสด (ถ้ามี)"
+            htmlFor="rd-link-bill"
+            hint="เมื่อเลือก ระบบจะบันทึกลิงก์เอกสารรับเงินกลับเข้าไปในรายการ และ copy ทั้งบิลเงินสดกับเอกสารรับเงินไว้ในโฟลเดอร์รวมของรายการนั้น"
+            className="mt-1 border-t"
+          >
+            <div className="relative w-full min-w-0">
+              <select
+                id="rd-link-bill"
+                className={`${rowInputClass} cursor-pointer appearance-none truncate pr-8`}
+                value={expenseRowId}
+                onChange={(e) => setExpenseRowId(e.target.value)}
+              >
+                <option value="">ไม่ผูกกับรายการใด</option>
+                {pendingRows.map(({ row }) => (
+                  <option key={row.id} value={row.id}>
+                    {row.id} — {row.supplierNameTh || row.supplierNameEn || "ไม่ระบุซัพพลายเออร์"} ฿
+                    {row.grandTotal.toLocaleString("th-TH")} ({row.billDate})
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--brand-deep)]">
+                <Icon name="chevron-down" size={18} />
+              </span>
+            </div>
+          </FieldRow>
+        </Group>
+
+        {error &&
+          (errorOffline ? (
+            <Notice tone="warn" role="alert" title="ไม่มีอินเทอร์เน็ต" illustration={ILLUSTRATION.offline}>
+              ข้อมูลที่กรอกยังอยู่ — ต่อเน็ตแล้วกดสร้างเอกสารอีกครั้ง ({error})
+            </Notice>
+          ) : (
+            <Notice tone="error" role="alert">
+              {error}
+            </Notice>
+          ))}
+
+        {/* Finishing a receipt document is more work than anything else in the
+            app, so the payoff gets its own group rather than a toast that vanishes. */}
+        {downloadUrl && (
+          <section
+            ref={successRef}
+            tabIndex={-1}
+            className="grid scroll-mt-24 gap-3 rounded-[22px] bg-[var(--surface)] p-4 outline-none md:p-5"
+          >
+            <BilliMascot mood="success" size="md" decorative className="mx-auto w-28" />
+            <h2 className="text-center text-[22px] font-bold text-[var(--ink)]">เอกสารพร้อมแล้ว!</h2>
+            {linkedExpenseId && (
+              <Notice tone="success">ผูกกับรายการ {linkedExpenseId} แล้ว</Notice>
+            )}
+            {driveWarning && (
+              <Notice tone="warn">สร้าง PDF แล้ว แต่อัปโหลดขึ้น Drive ไม่สำเร็จ — ดาวน์โหลดเก็บไว้ก่อน ({driveWarning})</Notice>
+            )}
+            {bundleWarning && (
+              <Notice tone="warn">สร้างเอกสารและบันทึกลิงก์แล้ว แต่จัดชุดไฟล์ไม่สำเร็จ ({bundleWarning})</Notice>
+            )}
+            <a
+              href={downloadUrl}
+              download={downloadFilename}
+              onClick={() => showToast("ดาวน์โหลดแล้ว")}
+              className={buttonClass("primary", "lg", "w-full")}
+            >
+              <Icon name="pdf" size={20} />
+              ดาวน์โหลด PDF
+            </a>
+            {driveLink && (
+              <a href={driveLink} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "md", "w-full")}>
+                <Icon name="external" size={19} />
+                เปิดใน Drive
+              </a>
+            )}
+            {bundleLink && (
+              <a href={bundleLink} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "md", "w-full")}>
+                <Icon name="external" size={19} />
+                เปิดโฟลเดอร์รวมหลักฐาน
+              </a>
+            )}
+          </section>
+        )}
+
+        {/* Mobile: sticky dock flush on top of the tab bar, the button leaving
+            the right 4.5rem to the floating Billi. Desktop: a quiet bar at the
+            end of the form column. */}
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-[var(--line)] bg-[var(--surface-raised)] px-4 py-2 sm:-mx-5 sm:px-5 md:static md:mx-0 md:rounded-[16px] md:border-t-0 md:bg-[var(--surface)] md:px-3 md:py-2.5">
+          <button
+            type="submit"
+            disabled={submitting}
+            className={buttonClass("primary", "lg", "w-[calc(100%-4.5rem)] active:scale-[0.97] disabled:active:scale-100 md:w-auto")}
+          >
+            <Icon name="receipt-doc" size={20} />
+            {submitting ? "กำลังสร้างเอกสาร..." : "สร้างเอกสารรับเงิน (.pdf)"}
+          </button>
         </div>
       </div>
 
-      <div>
-        <label className={labelClass} htmlFor="rd-link-bill">ผูกกับบิลเงินสด (ถ้ามี)</label>
-        <select id="rd-link-bill" className={inputClass} value={expenseRowId} onChange={(e) => setExpenseRowId(e.target.value)}>
-          <option value="">ไม่ผูกกับรายการใด</option>
-          {pendingRows.map(({ row }) => (
-            <option key={row.id} value={row.id}>
-              {row.id} — {row.supplierNameTh || row.supplierNameEn || "ไม่ระบุซัพพลายเออร์"} ฿
-              {row.grandTotal.toLocaleString("th-TH")} ({row.billDate})
-            </option>
-          ))}
-        </select>
-        <p className="mt-1 text-xs text-zinc-500">
-          เมื่อเลือก ระบบจะบันทึกลิงก์เอกสารรับเงินกลับเข้าไปในรายการ และ copy ทั้งบิลเงินสดกับเอกสารรับเงินไว้ในโฟลเดอร์รวมของรายการนั้น
-        </p>
-      </div>
+      {/* Live preview of what goes on the PDF (desktop only; on a phone the
+          form itself is the preview). */}
+      <section
+        aria-label="พรีวิว PDF"
+        className="hidden min-w-0 rounded-[22px] bg-[var(--blue)] p-[15px] md:sticky md:top-[132px] md:block"
+      >
+        <h2 className="mb-3 text-[19px] font-bold text-[var(--ink)]">พรีวิว PDF</h2>
+        <div className="grid min-h-[325px] content-start gap-3 rounded-[4px] bg-white p-[17px]">
+          <h3 className="text-[17px] font-bold text-[var(--ink)]">เอกสารรับเงิน</h3>
+          <dl className="grid gap-3">
+            {[
+              { term: "ชื่อผู้รับเงิน", value: payeeName.trim() },
+              { term: "เลขบัตรประชาชน", value: idNumber.trim() ? formatThaiNationalId(idNumber) : "" },
+              { term: "ได้รับเงินจากบริษัทเป็นค่า", value: expenseDetail.trim() },
+              { term: "จำนวนเงิน", value: amountShown, extra: bahtText, amount: true },
+              ...(linkedRow ? [{ term: "ผูกกับบิลเงินสด", value: `${linkedRow.id} · ${linkedRow.supplierNameTh || linkedRow.supplierNameEn || "ไม่ระบุซัพพลายเออร์"}` }] : []),
+            ].map((item) => (
+              <div key={item.term} className="border-b border-[var(--line)] pb-1.5">
+                <dt className="text-[13px] text-[var(--muted)]">{item.term}</dt>
+                <dd className={`break-words text-[16px] text-[var(--ink)] ${item.amount ? "font-bold tabular-nums" : ""}`}>{item.value || "—"}</dd>
+                {item.extra && <dd className="text-[13px] text-[var(--muted)]">{item.extra}</dd>}
+              </div>
+            ))}
+          </dl>
+        </div>
       </section>
 
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-
-      <button
-        type="submit"
-        disabled={submitting}
-        className="w-full rounded-lg bg-emerald-700 px-4 py-3 font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {submitting ? "กำลังสร้างเอกสาร..." : "สร้างเอกสารรับเงิน (.pdf)"}
-      </button>
-
-      {/* Finishing a receipt document is more work than anything else in the
-          app, so the payoff gets more than a toast that vanishes. */}
-      {downloadUrl && (
-        <div ref={successRef} tabIndex={-1} className="scroll-mt-24 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-center outline-none">
-          <p className="text-3xl">🎉</p>
-          <p className="mt-2 text-sm font-semibold text-emerald-900">เอกสารพร้อมแล้ว!</p>
-          <p className="mt-1 text-xs text-emerald-700">โหลดเก็บไว้ หรือเปิดดูใน Drive ได้เลย</p>
-          <a
-            href={downloadUrl}
-            download={downloadFilename}
-            onClick={() => showToast("ดาวน์โหลดแล้ว 📄")}
-            className="mt-4 block w-full rounded-lg bg-emerald-700 px-4 py-3 text-center font-medium text-white transition-colors hover:bg-emerald-800"
+      {confirmingDelete && selectedTemplate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !templateBusy) setConfirmDeleteName(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rd-delete-title"
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !templateBusy) setConfirmDeleteName(null);
+            }}
+            className="grid w-full max-w-[430px] gap-3 rounded-[24px] bg-[var(--surface)] p-[18px] shadow-[var(--overlay-shadow)]"
           >
-            ดาวน์โหลดเอกสารรับเงิน (.pdf)
-          </a>
+            <div className="flex items-center justify-between gap-2.5">
+              <h2 id="rd-delete-title" className="text-[22px] font-bold text-[var(--ink)]">
+                ลบรายชื่อ
+              </h2>
+              <IconButton icon="close" label="ปิด" variant="secondary" disabled={templateBusy} onClick={() => setConfirmDeleteName(null)} autoFocus />
+            </div>
+            <p className="text-[15px] text-[var(--ink)]">
+              ลบรายชื่อ {selectedTemplate.payeeName} ออกจากรายการที่บันทึกไว้?
+              <span className="mt-1 block text-[13px] text-[var(--muted)]">ข้อมูลที่กรอกในฟอร์มนี้ยังอยู่ · บันทึกใหม่ได้ทุกเมื่อ</span>
+            </p>
+            {templateNotice && (
+              <Notice tone="error" role="alert">
+                {templateNotice}
+              </Notice>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <ActionButton type="button" variant="ghost" size="lg" disabled={templateBusy} onClick={() => setConfirmDeleteName(null)}>
+                ยกเลิก
+              </ActionButton>
+              <ActionButton
+                type="button"
+                variant="danger"
+                size="lg"
+                disabled={templateBusy}
+                onClick={() => void handleDeleteTemplate(selectedTemplate.payeeName)}
+              >
+                {templateBusy ? "กำลังลบ..." : "ลบรายชื่อ"}
+              </ActionButton>
+            </div>
+          </section>
         </div>
       )}
 
       {toast && (
         <div
-          className="pointer-events-none fixed inset-x-0 top-1/3 z-50 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-4 top-[76px] z-50 flex justify-center md:left-auto md:right-[22px] md:top-[128px] md:w-[390px]"
           aria-live="polite"
         >
           <div
-            className={`rounded-full bg-zinc-900/90 px-5 py-2.5 text-sm font-medium text-white shadow-lg transition-all duration-300 ${
-              toast.visible ? "translate-y-0 scale-100 opacity-100" : "-translate-y-1 scale-95 opacity-0"
+            className={`flex min-h-[54px] w-full items-center gap-2.5 rounded-[14px] bg-[#E8F3EE] px-3 py-1.5 text-[15px] font-bold text-[var(--brand-deep)] shadow-[var(--overlay-shadow)] transition-all duration-300 ${
+              toast.visible ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0"
             }`}
           >
+            <Icon name="check" size={19} />
             {toast.text}
           </div>
-        </div>
-      )}
-
-      {driveLink && (
-        <div className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          <p>
-            อัปโหลดเข้า Drive แล้ว —{" "}
-            <a href={driveLink} target="_blank" rel="noopener noreferrer" className="underline">
-              เปิดไฟล์ใน Drive
-            </a>
-          </p>
-          {linkedExpenseId && <p className="mt-1">บันทึกลิงก์ในรายการ {linkedExpenseId} แล้ว</p>}
-        </div>
-      )}
-
-      {bundleLink && (
-        <div className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900">
-          <p>
-            จัดชุดบิลเงินสดและเอกสารรับเงินไว้แล้ว —{" "}
-            <a href={bundleLink} target="_blank" rel="noopener noreferrer" className="underline">
-              เปิดโฟลเดอร์รวม
-            </a>
-          </p>
-        </div>
-      )}
-
-      {driveWarning && (
-        <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <p>ดาวน์โหลดเอกสารสำเร็จ แต่อัปโหลดเข้า Drive ไม่สำเร็จ ({driveWarning})</p>
-        </div>
-      )}
-
-      {bundleWarning && (
-        <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <p>สร้างเอกสารและบันทึกลิงก์แล้ว แต่จัดชุดไฟล์ไม่สำเร็จ ({bundleWarning})</p>
         </div>
       )}
     </form>
