@@ -6,10 +6,10 @@
 import { assert, isMain, runSuites } from "./lib/harness.mjs";
 
 const TABS = [
-  { href: "/", label: "บันทึกค่าใช้จ่าย", short: "บันทึก", heading: "เริ่มจากใบเสร็จ" },
+  { href: "/", label: "บันทึกบิล", short: "บันทึกบิล", heading: "เริ่มจากใบเสร็จ" },
   { href: "/review", label: "ตรวจทาน", short: "ตรวจทาน", heading: "ตรวจทานรายการ" },
   { href: "/dashboard", label: "ภาพรวม", short: "ภาพรวม", heading: "ภาพรวมค่าใช้จ่ายทีม" },
-  { href: "/receipt-doc/create", label: "เอกสารรับเงิน", short: "เอกสาร", heading: "สร้างเอกสารรับเงิน" },
+  { href: "/receipt-doc/create", label: "เอกสารรับเงิน", short: "เอกสารรับเงิน", heading: "สร้างเอกสารรับเงิน" },
 ];
 
 /** The nav that is actually in use at this viewport. */
@@ -56,7 +56,8 @@ export const suite = {
       async run(t) {
         const { page } = t;
         await t.go("/dashboard");
-        const btn = page.getByRole("button", { name: "ออกจากระบบ" });
+        // The header has a text button (desktop) and an icon button (mobile); use the one shown.
+        const btn = page.getByRole("button", { name: "ออกจากระบบ" }).filter({ visible: true });
         assert(await btn.isVisible(), "logout button not visible");
         const box = await btn.boundingBox();
         await btn.click();

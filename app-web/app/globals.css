@@ -1,31 +1,71 @@
 @import "tailwindcss";
 
 :root {
-  /* Calm Financial Operations: warm paper, dependable green, quiet borders. */
-  --background: #f6f7f4;
-  --foreground: #18201d;
-  --surface: #ffffff;
-  --surface-subtle: #f2f5f1;
-  --ink: #18201d;
-  --muted: #66706b;
-  --line: #dfe5e1;
-  --line-strong: #c9d2cc;
-  --brand: #176b52;
-  --brand-strong: #105440;
-  --brand-soft: #e7f2ed;
-  --shadow-card: 0 1px 2px rgb(19 48 38 / 5%), 0 10px 28px rgb(19 48 38 / 5%);
+  /* Direction A+B (Round-07, design/redesign/handoff). The older names
+     (--background, --brand-strong, --brand-soft …) stay as aliases so
+     components not yet touched keep working. */
+  --page: #EDF2F5;
+  --surface: #FFFFFF;
+  --surface-raised: #FCFDFE;
+  --surface-subtle: #F3F7F9;
+  --ink: #172B29;
+  --muted: #4D5D60;
+  --line: #DFE7EC;
+  --line-strong: #CCD6D1;
+  --field-line: #6B7D74;
+  --brand: #176B52;
+  --brand-deep: #10523F;
+  --mint: #E6F3ED;
+  --blue: #E5F0FA;
+  --yellow: #FCF1CF;
+  --pink: #F9E9EB;
+  --danger: #8D2F35;
+  --warn: #805006;
+  --info: #225377;
+  --done: #155841;
+  --gray: #4E5A55;
+  --pending-fill: #F6CC62;
+  --radius-group: 22px;
+  --radius-action: 14px;
+  --radius-status: 6px;
+  --target: 44px;
+  --action-height: 52px;
+  --scrim: rgb(18 42 34 / 52%);
+  --overlay-shadow: 0 10px 30px rgb(23 43 41 / 18%);
+
+  --background: var(--page);
+  --foreground: var(--ink);
+  --brand-strong: var(--brand-deep);
+  --brand-soft: var(--mint);
+  --shadow-card: none;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-page: var(--page);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-mint: var(--mint);
+  --color-danger: var(--danger);
+  --radius-group: 22px;
+  --radius-action: 14px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  /* Font is set via next/font (Prompt) on <body> in app/layout.tsx. */
+  background: var(--page);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  /* next/font defines both variables on <body> (app/layout.tsx). */
+  font-family: var(--font-noto-latin), var(--font-noto-thai), "Noto Sans Thai", sans-serif;
 }
+
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+input, select, textarea { font-size: 16px; }
 
 ::selection { background: var(--brand-soft); color: var(--brand-strong); }
 
@@ -48,6 +88,11 @@ input, select, textarea { accent-color: var(--brand); }
      buttons can still provide their own loading state after this press. */
   button:not(:disabled):active {
     filter: brightness(0.96);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    button:not(:disabled), a[href] { transition: transform 120ms ease-out, background-color 150ms ease, color 150ms ease; }
+    button:not(:disabled):active { transform: scale(.97); }
   }
 
   a[href] {
@@ -78,8 +123,19 @@ input, select, textarea { accent-color: var(--brand); }
 @keyframes billi-greet { 0% { transform: translateY(2px) rotate(0) scale(1); } 38% { transform: translateY(-7px) rotate(-7deg) scale(1.05, .96); } 70% { transform: translateY(-3px) rotate(4deg) scale(1.02); } 100% { transform: translateY(0) rotate(0) scale(1); } }
 @keyframes billi-happy-hop { 0% { transform: translateY(0) scale(1); } 42% { transform: translateY(-10px) scale(1.04, .94); } 100% { transform: translateY(0) scale(.96, 1.04); } }
 @keyframes billi-glint { 0% { opacity: 0; transform: scale(.45) rotate(-20deg); } 45% { opacity: 1; transform: scale(1) rotate(0); } 100% { opacity: 0; transform: scale(.75) rotate(20deg); } }
+/* Round-07 motion: reading Billi tilts −6°…+6° over 2.4s; success sparks fly out once in 800ms. */
+.billi-mascot--scan > img { animation: billi-read 2.4s ease-in-out infinite; }
+@keyframes billi-read { 0%,100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+.billi-sparks { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #E9B52F; }
+.billi-spark { position: absolute; left: 50%; top: 45%; width: 18%; height: 18%; margin: -9% 0 0 -9%; opacity: 0;
+  animation: billi-spark-fly .8s cubic-bezier(.15,.75,.24,1) both; }
+.billi-spark--0 { --dx: -70%; --dy: -90%; } .billi-spark--1 { --dx: 75%; --dy: -85%; animation-delay: 40ms; }
+.billi-spark--2 { --dx: -95%; --dy: 10%; animation-delay: 80ms; } .billi-spark--3 { --dx: 95%; --dy: 5%; animation-delay: 120ms; }
+.billi-spark--4 { --dx: 0%; --dy: -120%; animation-delay: 60ms; }
+@keyframes billi-spark-fly { 0% { opacity: 0; transform: translate(0,0) scale(.3); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--dx) * 3), calc(var(--dy) * 3)) scale(1); } }
 @media (prefers-reduced-motion: reduce) {
   .billi-mascot > img, .billi-mascot__speech, .billi-mascot__spark { animation: none !important; }
+  .billi-sparks { display: none; }
 }
 
 /* ---------------------------------------------------------------------------

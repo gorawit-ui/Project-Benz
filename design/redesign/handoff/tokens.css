@@ -1,0 +1,23 @@
+:root{
+  --brand:#176B52;--brand-deep:#10523F;--ink:#172822;--muted:#4C5A54;
+  --surface:#FFF;--page:#F5F7F6;--line:#CCD6D1;--field-line:#6B7D74;
+  --danger:#8D2F35;--warn:#805006;--info:#225377;--done:#155841;--gray:#4E5A55;
+  --mint:#E5F3EC;--blue:#E7F1FA;--yellow:#FCF1CF;--pink:#F9E9EB;
+  --content-width:1280px;--gutter:20px;--gap:16px;--radius:12px;
+  --z-overlay:8;--z-lightbox:9;--z-toast:10;
+  --scrim:rgb(18 42 34 / 52%);--overlay-shadow:0 10px 30px rgb(23 43 41 / 18%);
+  --motion-press:120ms;--motion-toast:200ms;--motion-sheet:250ms;--motion-tab:150ms;
+  --motion-scan:2400ms;--motion-success:800ms;--motion-message:4000ms;
+}
+:root {
+  --target: 44px;
+  --action-height: 52px;
+  --font-family: Noto, "Noto Sans Thai", sans-serif;
+  --font-body: 15px;
+  --font-control: 16px;
+  --font-caption: 13px;
+  --radius-group: 22px;
+  --radius-action: 14px;
+  --radius-status: 6px;
+  --pending-fill: #F6CC62;
+}
