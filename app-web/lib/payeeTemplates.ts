@@ -110,6 +110,30 @@ export async function listPayeeTemplates(accessToken: string, sheetId: string): 
 }
 
 /**
+ * Finds the payee's row and re-reads that one cell just before the caller
+ * writes, retrying if someone else's delete shifted the rows in between.
+ * Without this, two people working on the list at once could overwrite or
+ * delete a different person's ID details (D-13).
+ */
+async function locatePayeeRow(
+  sheets: sheets_v4.Sheets,
+  accessToken: string,
+  sheetId: string,
+  payeeName: string
+): Promise<number | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const match = (await readTemplateEntries(accessToken, sheetId)).find((e) => e.template.payeeName === payeeName);
+    if (!match) return null;
+    const check = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId,
+      range: `'${TEMPLATE_TAB}'!A${match.rowNumber}`,
+    });
+    if (String(check.data.values?.[0]?.[0] ?? "") === payeeName) return match.rowNumber;
+  }
+  throw new Error("รายชื่อผู้รับเงินมีการเปลี่ยนแปลงพร้อมกัน กรุณาลองใหม่อีกครั้ง");
+}
+
+/**
  * Saves (or replaces) the template for a payee. Keyed on payeeName so
  * re-saving the same person corrects their details in place rather than
  * stacking duplicates in the picker.
@@ -122,8 +146,7 @@ export async function savePayeeTemplate(
   const sheets = sheetsClient(accessToken);
   await ensureTemplateTab(sheets, sheetId);
 
-  const existing = await readTemplateEntries(accessToken, sheetId);
-  const match = existing.find((e) => e.template.payeeName === template.payeeName);
+  const rowNumber = await locatePayeeRow(sheets, accessToken, sheetId, template.payeeName);
   const values = [[
     template.payeeName,
     template.idNumber,
@@ -133,11 +156,11 @@ export async function savePayeeTemplate(
     template.savedBy,
   ]];
 
-  if (match) {
+  if (rowNumber !== null) {
     // Address the row by its real number, never by position in the list.
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `'${TEMPLATE_TAB}'!A${match.rowNumber}:F${match.rowNumber}`,
+      range: `'${TEMPLATE_TAB}'!A${rowNumber}:F${rowNumber}`,
       valueInputOption: "RAW",
       requestBody: { values },
     });
@@ -160,10 +183,6 @@ export async function deletePayeeTemplate(
   payeeName: string
 ): Promise<void> {
   const sheets = sheetsClient(accessToken);
-  const existing = await readTemplateEntries(accessToken, sheetId);
-  const match = existing.find((e) => e.template.payeeName === payeeName);
-  if (!match) return;
-
   const meta = await sheets.spreadsheets.get({
     spreadsheetId: sheetId,
     fields: "sheets.properties(title,sheetId)",
@@ -171,6 +190,9 @@ export async function deletePayeeTemplate(
   const tab = (meta.data.sheets ?? []).find((s) => s.properties?.title === TEMPLATE_TAB);
   const tabId = tab?.properties?.sheetId;
   if (tabId == null) return;
+  // Locate (and re-verify) the row last, right before the delete.
+  const rowNumber = await locatePayeeRow(sheets, accessToken, sheetId, payeeName);
+  if (rowNumber === null) return;
 
   await sheets.spreadsheets.batchUpdate({
     spreadsheetId: sheetId,
@@ -183,8 +205,8 @@ export async function deletePayeeTemplate(
               dimension: "ROWS",
               // deleteDimension is 0-based and end-exclusive, so a row
               // numbered N is [N-1, N).
-              startIndex: match.rowNumber - 1,
-              endIndex: match.rowNumber,
+              startIndex: rowNumber - 1,
+              endIndex: rowNumber,
             },
           },
         },

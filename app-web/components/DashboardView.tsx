@@ -1,9 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { ExpenseRow, ExpenseStatus } from "@/lib/sheets";
+import type { ExpenseRow } from "@/lib/sheets";
 import ReceiptViewer from "./ReceiptViewer";
+import { BlurFade, NumberTicker } from "./magic";
+import {
+  ActionButton,
+  CategoryIcon,
+  EmptyState,
+  Group,
+  ILLUSTRATION,
+  Icon,
+  IconButton,
+  Notice,
+  Skeleton,
+  StatusBadge,
+  buttonClass,
+} from "./ui";
 
 // Monthly petty-cash threshold, mirrored from the classification logic used
 // elsewhere in the app (see docs). Kept as a local constant rather than an
@@ -11,30 +25,62 @@ import ReceiptViewer from "./ReceiptViewer";
 // touched by a parallel task.
 const PETTY_CASH_MONTHLY_LIMIT = 20000;
 
-const STATUS_BADGE: Record<ExpenseStatus, string> = {
-  รอตรวจ: "bg-amber-50 text-amber-700",
-  ตรวจแล้ว: "bg-blue-50 text-blue-700",
-  นับเข้าระบบ: "bg-emerald-50 text-emerald-700",
-  ต้องแก้ไข: "bg-red-50 text-red-700",
-  ยกเลิก: "bg-zinc-100 text-zinc-500",
-};
+const OOPS = "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย ลองใหม่อีกทีนะ";
 
 function formatBaht(n: number): string {
-  return n.toLocaleString("th-TH", { minimumFractionDigits: 2 }) + " บาท";
+  return "฿" + n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function formatCompactBaht(n: number): string {
   return "฿" + n.toLocaleString("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 
+/** "2026-11-26" → "26/11/2569" (Buddhist year, as on Thai bills); anything else is shown as is. */
+function formatThaiDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${Number(m[1]) + 543}` : iso;
+}
+
+/** "[EXP00000000025] ค่าใช้จ่ายในการเดินทาง" → "ค่าใช้จ่ายในการเดินทาง" (the code stays in the title / detail panel). */
+function categoryName(category: string): string {
+  return category.replace(/^\[[^\]]*\]\s*/, "").trim() || category;
+}
+
+function categoryCode(category: string): string {
+  return /^\[([^\]]*)\]/.exec(category)?.[1] ?? "";
+}
+
 function sumGrandTotal(rows: ExpenseRow[]): number {
   return rows.reduce((acc, r) => acc + r.grandTotal, 0);
+}
+
+/** Native select drawn as the value half of an A+B row (right-aligned text + chevron). */
+const rowSelectClass =
+  "block min-h-11 w-full min-w-0 cursor-pointer appearance-none rounded-[10px] border border-transparent bg-transparent py-2 pl-2 pr-7 text-right text-[16px] text-[var(--ink)] [text-align-last:right] focus:border-[var(--brand)] focus:bg-[var(--mint)] focus:outline-none";
+
+function SelectChevron() {
+  return (
+    <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-[var(--ink)]">
+      <Icon name="chevron-down" size={18} />
+    </span>
+  );
+}
+
+/** Label-left / value-right row with a divider, used by the month picker and the filters. */
+function FilterRow({ label, htmlFor, children, className = "" }: { label: string; htmlFor: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`flex min-h-[52px] min-w-0 items-center justify-between gap-3 border-b border-[var(--line)] ${className}`}>
+      <label htmlFor={htmlFor} className="shrink-0 text-[13px] font-bold text-[var(--muted)]">
+        {label}
+      </label>
+      <div className="relative min-w-0 flex-1">{children}</div>
+    </div>
+  );
 }
 
 export default function DashboardView() {
   const [rows, setRows] = useState<ExpenseRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [vendorSearch, setVendorSearch] = useState<string>("");
   const [months, setMonths] = useState<string[]>([]);
@@ -52,6 +98,10 @@ export default function DashboardView() {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelBusyId, setCancelBusyId] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  // Row shown in the details sheet (mobile) / right panel (desktop). Kept as
+  // an id so the panel always reads the latest copy of the row (repayment
+  // toggles update it in place).
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,9 +130,8 @@ export default function DashboardView() {
       }
       const data = await res.json();
       setRows(data.rows as ExpenseRow[]);
-      setFetchedAt(new Date());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
+      setError(err instanceof Error ? err.message : OOPS);
     }
   }
 
@@ -115,6 +164,7 @@ export default function DashboardView() {
   async function handleMonthChange(month: string) {
     setSelectedMonth(month);
     setRows(null);
+    setDetailId(null);
     await loadRows(month);
   }
 
@@ -137,13 +187,14 @@ export default function DashboardView() {
     } catch (err) {
       // Revert on failure.
       setRows((prev) => (prev ?? []).map((r) => (r.id === row.id ? { ...r, repaymentStatus: row.repaymentStatus } : r)));
-      setRepaymentError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
+      setRepaymentError(err instanceof Error ? err.message : OOPS);
     } finally {
       setRepaymentBusyId(null);
     }
   }
 
   function openCancelModal(row: ExpenseRow) {
+    setDetailId(null);
     setCancelError(null);
     setCancelReason("");
     setCancelModalRow(row);
@@ -187,13 +238,13 @@ export default function DashboardView() {
         throw new Error(err.error || "ยกเลิกรายการไม่สำเร็จ");
       }
       closeCancelModal();
-      showToast("ยกเลิกรายการแล้ว 👌");
+      showToast("ยกเลิกรายการแล้ว");
     } catch (err) {
       // Revert on failure.
       setRows((prev) =>
         (prev ?? []).map((r) => (r.id === row.id ? { ...r, status: previousStatus, note: row.note } : r))
       );
-      setCancelError(err instanceof Error ? err.message : "อุ๊ปส์ มีบางอย่างไม่เรียบร้อย 😅 ลองใหม่อีกทีนะ");
+      setCancelError(err instanceof Error ? err.message : OOPS);
     } finally {
       setCancelBusyId(null);
     }
@@ -227,15 +278,15 @@ export default function DashboardView() {
   // Category totals — Odoo budgets per category aren't wired up yet, so this
   // is a simple "spent so far" total per category, not spent-vs-budget.
   const categoryTotals = useMemo(() => {
-    const totals = new Map<string, number>();
+    const totals = new Map<string, { total: number; count: number }>();
     for (const r of rows ?? []) {
       if (r.status === "ยกเลิก") continue;
       const key = r.odooCategory || "(ไม่ระบุหมวดหมู่)";
-      totals.set(key, (totals.get(key) ?? 0) + r.grandTotal);
+      const entry = totals.get(key) ?? { total: 0, count: 0 };
+      totals.set(key, { total: entry.total + r.grandTotal, count: entry.count + 1 });
     }
-    return [...totals.entries()].sort((a, b) => b[1] - a[1]);
+    return [...totals.entries()].sort((a, b) => b[1].total - a[1].total);
   }, [rows]);
-  const maxCategoryTotal = categoryTotals.length > 0 ? categoryTotals[0][1] : 0;
   const visibleCategoryTotals = showAllCategories ? categoryTotals : categoryTotals.slice(0, 4);
 
   const categoryOptions = useMemo(() => {
@@ -262,42 +313,63 @@ export default function DashboardView() {
       .sort((a, b) => b.billDate.localeCompare(a.billDate));
   }, [rows, statusFilter, categoryFilter, vendorSearch]);
 
+  const detailRow = detailId ? (rows ?? []).find((r) => r.id === detailId) ?? null : null;
+
   const monthSelect = months.length > 0 && (
-    <select
-      value={selectedMonth}
-      onChange={(e) => handleMonthChange(e.target.value)}
-      className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+    <FilterRow
+      label="รอบเดือน"
+      htmlFor="dashboard-month"
+      className="md:max-w-[325px] md:rounded-[14px] md:border-b-0 md:bg-[var(--surface)] md:px-3"
     >
-      {months.map((m) => (
-        <option key={m} value={m}>
-          {m}
-        </option>
-      ))}
-    </select>
+      <select
+        id="dashboard-month"
+        aria-label="เลือกเดือน"
+        value={selectedMonth}
+        onChange={(e) => handleMonthChange(e.target.value)}
+        className={rowSelectClass}
+      >
+        {months.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
+      <SelectChevron />
+    </FilterRow>
   );
 
   // Floating, auto-dismissing confirmation — rendered in every branch below.
+  // Phone: at the end of the page above the tab bar, kept left of the Billi
+  // button; desktop: top-right corner (Billi lives bottom-right there).
   const toastElement = toast && (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+    <div className="pointer-events-none fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 flex justify-start md:bottom-auto md:left-auto md:right-6 md:top-[132px]">
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-2 rounded-full bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white shadow-lg"
+        className="mu-pop pointer-events-auto flex min-h-[54px] max-w-full items-center gap-2 rounded-[14px] bg-[var(--done)] py-1.5 pl-4 pr-1.5 text-[15px] font-bold text-white"
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        {toast}
+        <Icon name="check" size={18} />
+        <span className="min-w-0 flex-1">{toast}</span>
+        <button
+          type="button"
+          aria-label="ปิดข้อความ"
+          onClick={() => setToast(null)}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] text-white hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <Icon name="close" size={18} />
+        </button>
       </div>
     </div>
   );
 
   if (error) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         {toastElement}
         {monthSelect}
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+        <Notice tone="error" role="alert" illustration={ILLUSTRATION.errorGeneral}>
+          {error}
+        </Notice>
       </div>
     );
   }
@@ -306,12 +378,40 @@ export default function DashboardView() {
     return (
       <div className="space-y-4">
         {toastElement}
-        <div className="h-10 w-40 animate-pulse rounded-lg bg-zinc-200" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="h-44 animate-pulse rounded-2xl bg-zinc-200" />
-          <div className="h-44 animate-pulse rounded-2xl bg-zinc-200" />
-        </div>
-        <p className="text-sm text-zinc-500">กำลังโหลดภาพรวมค่าใช้จ่าย...</p>
+        {monthSelect}
+        <p role="status" className="sr-only">กำลังโหลดภาพรวมค่าใช้จ่าย...</p>
+        {[0, 1].map((i) => (
+          <Group key={i} className="space-y-4 md:space-y-3">
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-2/3" />
+            <Skeleton className="h-3.5 w-1/2 md:w-[48%]" />
+            <Skeleton className="h-12 w-[78%]" />
+          </Group>
+        ))}
+      </div>
+    );
+  }
+
+  // A month with no bills at all (not even cancelled ones): one empty state
+  // instead of a page of zeros.
+  if (rows.length === 0) {
+    return (
+      <div className="space-y-4">
+        {toastElement}
+        {monthSelect}
+        <Group>
+          <EmptyState
+            illustration={ILLUSTRATION.emptyMonth}
+            title="เดือนนี้ยังไม่มีรายการ"
+            description={`วงเงินสดย่อยยังเหลือเต็ม ${formatCompactBaht(PETTY_CASH_MONTHLY_LIMIT)} พอมีบิลเข้ามา จะขึ้นให้เห็นตรงนี้เลย`}
+            action={
+              <Link href="/" className={buttonClass("primary", "lg")}>
+                + บันทึกบิล
+              </Link>
+            }
+            className="py-4"
+          />
+        </Group>
       </div>
     );
   }
@@ -324,402 +424,567 @@ export default function DashboardView() {
   const pettyCashTone =
     pettyCashPercent >= 100
       ? {
-          bar: "bg-red-600",
-          text: "text-red-700",
+          bar: "var(--danger)",
+          chip: "bg-[var(--danger)] text-white",
+          icon: "warning" as const,
           label: "เต็มวงเงินแล้ว",
           note: "บิลใหม่เดือนนี้จะถูกตีเป็นเงินทดรองจ่ายให้อัตโนมัติ",
         }
       : pettyCashPercent >= 80
         ? {
-            bar: "bg-amber-500",
-            text: "text-amber-700",
-            label: "ใกล้เต็มแล้วนะ",
-            note: `เหลืออีก ${formatCompactBaht(pettyCashRemaining)} — บิลที่เกินจากนี้จะถูกตีเป็นเงินทดรองจ่าย`,
+            bar: "#A2600B",
+            chip: "bg-[var(--pending-fill)] text-[var(--ink)]",
+            icon: "clock" as const,
+            label: "ใกล้เต็ม",
+            note: `ใกล้เต็มแล้วนะ บิลที่เกินจากนี้จะถูกตีเป็นเงินทดรองจ่าย`,
           }
-        : { bar: "bg-emerald-600", text: "text-emerald-700", label: "ปกติ", note: "" };
+        : { bar: "var(--brand)", chip: "", icon: "check" as const, label: "", note: "" };
+  const usedPercentLabel = `ใช้วงเงินสดย่อยไป ${Math.round(pettyCashPercent)}%`;
+  const topCategory = categoryTotals[0];
+  const isLog = statusFilter === "ยกเลิก";
+  const filtersActive = Boolean(categoryFilter || vendorSearch);
 
   return (
-    <div className="space-y-8">
+    // Extra bottom room on phones so the last row's buttons scroll clear of
+    // the floating Billi button.
+    <div className="space-y-4 pb-16 md:space-y-[13px] md:pb-0">
       {toastElement}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[.16em] text-[var(--brand)]">Expense overview</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--ink)]">ภาพรวมค่าใช้จ่าย</h1>
-          <p className="mt-1 text-xs text-zinc-400">อัปเดตล่าสุด: {fetchedAt ? fetchedAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "-"}</p>
-        </div>
-        <Link href="/" className="inline-flex min-h-11 items-center rounded-xl bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--brand-strong)]">
-          + บันทึกรายการ
-        </Link>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-white p-3">
-        <div>
-          <p className="text-xs font-semibold text-[var(--ink)]">ข้อมูลของเดือน</p>
-          <p className="mt-0.5 text-xs text-[var(--muted)]">เปลี่ยนเดือนเพื่อดูยอดและรายการย้อนหลัง</p>
-        </div>
-        {monthSelect}
-      </div>
+      {monthSelect}
 
-      {/* Fund summary cards */}
-      <section>
-        <h2 className="mb-3 text-xs font-bold uppercase tracking-wide text-zinc-400">✨ สรุปเดือนนี้</h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {/* Money summary: three groups in one row on wide screens; the
+          category group takes a full row between 768 and 1060px. */}
+      <section aria-label="สรุปเดือนนี้" className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-[13px] min-[66.25rem]:grid-cols-[1.08fr_1fr_1fr]">
         {/* เงินสดย่อย */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-zinc-900">💵 เงินสดย่อย</span>
-            <span className={`rounded-full px-3 py-1 text-xs font-medium ${pettyCashTone.text} bg-zinc-50`}>
-              {pettyCashTone.label}
+        <BlurFade className="relative min-w-0 overflow-hidden rounded-[22px] bg-[var(--mint)] p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[19px] font-bold text-[var(--ink)] md:text-[21px]">เงินสดย่อย</h2>
+            {pettyCashTone.label && (
+              <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-[5px] text-[13px] font-bold leading-none ${pettyCashTone.chip}`}>
+                <Icon name={pettyCashTone.icon} size={14} />
+                {pettyCashTone.label}
+              </span>
+            )}
+          </div>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <NumberTicker
+              value={pettyCashTotal}
+              format={formatCompactBaht}
+              className="whitespace-nowrap text-[36px] font-bold leading-[1.13] text-[var(--brand-deep)] md:text-[40px]"
+            />
+            <span className="mb-1.5 whitespace-nowrap text-[13px] text-[var(--muted)]">
+              จาก {formatCompactBaht(PETTY_CASH_MONTHLY_LIMIT)}
             </span>
           </div>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-zinc-100">
+          <div
+            role="progressbar"
+            aria-label={usedPercentLabel}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, Math.round(pettyCashPercent))}
+            className="mt-3 h-2 overflow-hidden bg-[#DFE6E2]"
+          >
             <div
-              className={`h-full ${pettyCashTone.bar}`}
-              style={{ width: `${Math.min(pettyCashPercent, 100)}%` }}
+              className="mu-grow-x h-full transition-[width,background-color] duration-700"
+              style={{ width: `${Math.min(100, pettyCashPercent)}%`, background: pettyCashTone.bar }}
             />
           </div>
-          {pettyCashTone.note && (
-            <p className={`mt-2 text-xs ${pettyCashTone.text}`}>{pettyCashTone.note}</p>
-          )}
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xs text-zinc-500">
-              วงเงินตั้งต้น {formatCompactBaht(PETTY_CASH_MONTHLY_LIMIT)} · ใช้ไป {formatCompactBaht(pettyCashTotal)}
+          <div className="mt-2 flex items-center justify-between gap-3 text-[13px]">
+            <span className="font-bold text-[var(--muted)]">
+              ใช้ไป <NumberTicker value={Math.round(pettyCashPercent)} format={(n) => `${Math.round(n)}%`} />
             </span>
-            <span className={`text-lg font-bold ${pettyCashTone.text}`}>
-              คงเหลือ {formatCompactBaht(pettyCashRemaining)}
+            {/* The piggy sits in the row beside "เหลือ" (Round-07 54), so it can never cover the amount. */}
+            <span className="flex min-w-0 items-center gap-2 text-[var(--muted)]">
+              <span className="whitespace-nowrap">
+                เหลือ <NumberTicker value={pettyCashRemaining} format={formatCompactBaht} />
+              </span>
+              {/* eslint-disable-next-line @next/next/no-img-element -- small static decoration */}
+              <img src={ILLUSTRATION.spotPettyCash} alt="" width={48} height={48} className="pointer-events-none -my-2 h-12 w-12 shrink-0 md:h-14 md:w-14" />
             </span>
           </div>
-        </div>
+          {pettyCashTone.note && (
+            <p className="mt-3 text-[13px] font-bold text-[var(--warn)]">{pettyCashTone.note}</p>
+          )}
+        </BlurFade>
 
         {/* เงินทดรองจ่าย */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-zinc-900">🧾 เงินทดรองจ่าย</span>
-            <span className="text-xs font-medium text-zinc-400">{selectedMonth || "เดือนนี้"}</span>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">{formatCompactBaht(advanceTotal)}</span>
-            <span className="text-xs text-zinc-500">ค้างจ่ายคืน {advanceByPerson.length} คน</span>
-          </div>
-          {advanceByPerson.length > 0 && (
-            <div className="mt-3 space-y-1.5">
-              {advanceByPerson.map(([person, total]) => (
-                <div key={person} className="flex items-center justify-between text-sm">
-                  <span className="text-zinc-500">{person}</span>
-                  <span className="font-semibold text-zinc-800">{formatCompactBaht(total)}</span>
-                </div>
-              ))}
+        <BlurFade index={1} className="min-w-0 rounded-[22px] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[19px] font-bold text-[var(--ink)] md:text-[21px]">เงินทดรองจ่าย</h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="text-[13px] text-[var(--muted)]">ค้างจ่ายคืน {advanceByPerson.length} คน</span>
+              {/* eslint-disable-next-line @next/next/no-img-element -- small static decoration */}
+              <img src={ILLUSTRATION.spotAdvance} alt="" className="h-9 w-auto shrink-0" />
             </div>
+          </div>
+          <NumberTicker
+            value={advanceTotal}
+            format={formatCompactBaht}
+            className="mt-1 block whitespace-nowrap text-[36px] font-bold leading-[1.13] text-[var(--brand-deep)] md:text-[40px]"
+          />
+          {repaymentError && (
+            <Notice tone="error" role="alert" className="mt-3">
+              {repaymentError}
+            </Notice>
           )}
-          {repaymentError && <p className="mt-3 text-xs text-red-600">{repaymentError}</p>}
           {unpaidAdvanceRows.length > 0 ? (
-            <ul className="mt-3 max-h-56 space-y-1.5 overflow-y-auto border-t border-zinc-100 pt-3">
+            <ul className="mt-2 max-h-[300px] overflow-y-auto">
               {unpaidAdvanceRows.map((row) => (
-                <li key={row.id} className="flex items-center justify-between gap-2 text-sm">
-                  <label className="flex min-w-0 items-center gap-2 text-zinc-600">
+                <li key={row.id} className="flex min-h-[52px] items-center justify-between gap-3 border-t border-[var(--line)] py-1">
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-bold text-[var(--ink)]">{row.recordedBy}</p>
+                    <p id={`advance-${row.id}`} className="truncate text-[13px] text-[var(--muted)]">
+                      <span className="tabular-nums">{formatCompactBaht(row.grandTotal)}</span> · {row.supplierNameTh} · {formatThaiDate(row.billDate)}
+                    </p>
+                  </div>
+                  <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 pl-2 text-[13px] font-bold text-[var(--ink)]">
                     <input
                       type="checkbox"
                       checked={false}
                       disabled={repaymentBusyId === row.id}
                       onChange={() => handleToggleRepayment(row)}
-                      className="h-4 w-4 rounded border-zinc-300 accent-emerald-600"
+                      aria-describedby={`advance-${row.id}`}
+                      className="h-[19px] w-[19px] accent-[var(--brand)]"
                     />
-                    <span className="truncate">
-                      {row.recordedBy} · {row.billDate}
-                    </span>
+                    จ่ายคืนแล้ว
                   </label>
-                  <span className="shrink-0 font-medium text-zinc-800">{formatCompactBaht(row.grandTotal)}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            advanceRows.length > 0 && (
-              <p className="mt-3 border-t border-zinc-100 pt-3 text-xs text-zinc-400">
-                จ่ายคืนครบทุกรายการแล้ว
-              </p>
-            )
+            <p className="mt-2 border-t border-[var(--line)] pt-3 text-[13px] text-[var(--muted)]">
+              {advanceRows.length > 0 ? "จ่ายคืนครบทุกรายการแล้ว" : "เดือนนี้ไม่มีเงินทดรองจ่าย"}
+            </p>
           )}
-        </div>
-        </div>
+        </BlurFade>
+
+        {/* หมวดหมู่ */}
+        <BlurFade index={2} className="min-w-0 rounded-[22px] bg-[var(--surface)] p-4 md:col-span-2 min-[66.25rem]:col-span-1">
+          <h2 className="text-[19px] font-bold text-[var(--ink)] md:text-[21px]">หมวดหมู่</h2>
+          {categoryTotals.length === 0 ? (
+            <p className="mt-2 text-[13px] text-[var(--muted)]">เดือนนี้ยังไม่มีค่าใช้จ่ายเลย</p>
+          ) : (
+            <>
+              {topCategory && (
+                <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--muted)]">
+                  <CategoryIcon category={topCategory[0]} size={18} />
+                  <span className="min-w-0 truncate">
+                    สูงสุด {categoryName(topCategory[0])} · {formatCompactBaht(topCategory[1].total)} จาก {topCategory[1].count} รายการ
+                  </span>
+                </p>
+              )}
+              <ul className="mt-1.5">
+                {visibleCategoryTotals.map(([category, { total }]) => (
+                  <li key={category} title={category} className="flex min-h-[38px] items-center gap-2.5 border-t border-[var(--line)] py-1.5">
+                    <CategoryIcon category={category} size={25} />
+                    <span className="min-w-0 flex-1 text-[15px] text-[var(--ink)]">{categoryName(category)}</span>
+                    <NumberTicker value={total} format={formatCompactBaht} className="shrink-0 text-[15px] font-bold text-[var(--ink)]" />
+                  </li>
+                ))}
+              </ul>
+              {categoryTotals.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCategories((current) => !current)}
+                  className={buttonClass("ghost", "md", "mt-1 w-full")}
+                >
+                  {showAllCategories ? "ย่อรายการ" : `ดูทั้งหมด ${categoryTotals.length} หมวด`}
+                  <Icon name="chevron-down" size={18} className={showAllCategories ? "rotate-180" : ""} />
+                </button>
+              )}
+            </>
+          )}
+        </BlurFade>
       </section>
 
-      {/* Category breakdown */}
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-zinc-400">📊 แยกตามหมวดหมู่ (ตาม Odoo)</h2>
-          {categoryTotals.length > 4 && (
-            <button type="button" onClick={() => setShowAllCategories((current) => !current)} className="min-h-9 rounded-lg px-3 text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)]">
-              {showAllCategories ? "ย่อรายการ" : `ดูทั้งหมด ${categoryTotals.length} หมวด`}
-            </button>
-          )}
+      {/* Filters: label-left rows; one line of three on desktop. */}
+      <Group className="md:flex md:items-end md:gap-4 md:px-4 md:py-2">
+        <h2 className="mb-1 text-[19px] font-bold text-[var(--ink)] md:mb-3 md:shrink-0 md:text-[21px]">ตัวกรอง</h2>
+        <div className="grid min-w-0 flex-1 gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] md:gap-3">
+          <FilterRow label="สถานะ" htmlFor="filter-status">
+            <select
+              id="filter-status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "" | "ยกเลิก")}
+              className={rowSelectClass}
+            >
+              <option value="">ทั้งหมด</option>
+              <option value="ยกเลิก">ประวัติที่ยกเลิก</option>
+            </select>
+            <SelectChevron />
+          </FilterRow>
+          <FilterRow label="หมวดหมู่" htmlFor="filter-category">
+            <select
+              id="filter-category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className={rowSelectClass}
+            >
+              <option value="">ทุกหมวดหมู่</option>
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {categoryName(c)}
+                </option>
+              ))}
+            </select>
+            <SelectChevron />
+          </FilterRow>
+          <FilterRow label="ค้นหาซัพพลายเออร์" htmlFor="filter-vendor">
+            <input
+              id="filter-vendor"
+              type="search"
+              placeholder="ค้นหาซัพพลายเออร์"
+              value={vendorSearch}
+              onChange={(e) => setVendorSearch(e.target.value)}
+              className="block min-h-11 w-full min-w-0 rounded-[10px] border border-transparent bg-transparent px-2 py-2 text-right text-[16px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:bg-[var(--mint)] focus:outline-none"
+            />
+          </FilterRow>
         </div>
-        {categoryTotals.length === 0 ? (
-          <p className="mt-3 text-sm text-zinc-500">เดือนนี้ยังไม่มีค่าใช้จ่ายเลย 🌱</p>
+      </Group>
+
+      <section aria-labelledby="dash-list-title">
+        <div className="mb-3 mt-2 flex items-baseline justify-between gap-2">
+          <h2 id="dash-list-title" className="text-[21px] font-bold text-[var(--ink)]">
+            {isLog ? "ประวัติที่ยกเลิก" : "รายการ"}
+          </h2>
+          <span id="dash-list-count" className="text-[13px] text-[var(--muted)]">{filteredRows.length} รายการ</span>
+        </div>
+
+        {/* Data — grouped cards on phones, a 9-column table from md: up.
+            Same filteredRows, two renderings so small screens never get the
+            wide table. Row details live in the sheet / side panel. */}
+        {filteredRows.length === 0 ? (
+          <Group>
+            <EmptyState
+              illustration={filtersActive ? ILLUSTRATION.emptySearch : ILLUSTRATION.emptyMonth}
+              title={filtersActive ? "ไม่พบรายการที่ค้นหา" : isLog ? "ยังไม่มีรายการที่ยกเลิกเลย" : "ยังไม่มีรายการตรงนี้เลย"}
+              description={filtersActive ? "ลองเปลี่ยนตัวกรอง หรือล้างคำค้นดูนะ" : "พอมีบิลเข้ามา จะขึ้นให้เห็นตรงนี้เลย"}
+              className="py-4"
+            />
+          </Group>
         ) : (
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {visibleCategoryTotals.map(([category, total]) => (
-              <div key={category} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-                <span className="text-sm font-semibold text-zinc-700">{category}</span>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-100">
-                  <div
-                    className="h-full bg-emerald-600"
-                    style={{ width: `${maxCategoryTotal > 0 ? (total / maxCategoryTotal) * 100 : 0}%` }}
-                  />
-                </div>
-                <span className="mt-2 block text-base font-bold text-emerald-700">{formatCompactBaht(total)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <section>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-xs font-bold uppercase tracking-wide text-zinc-400">🧾 รายการล่าสุด</h2>
-        <span className="text-xs text-zinc-400">{filteredRows.length} รายการ</span>
-      </div>
-      {/* Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-[var(--line)] bg-white p-3 sm:flex-row sm:items-center">
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as "" | "ยกเลิก")}
-          className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
-        >
-          <option value="">รายการทั้งหมด</option>
-          <option value="ยกเลิก">รายการที่ยกเลิก (Log)</option>
-        </select>
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
-        >
-          <option value="">หมวดหมู่: ทั้งหมด</option>
-          {categoryOptions.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <input
-          type="text"
-          placeholder="ค้นหาร้านค้า..."
-          value={vendorSearch}
-          onChange={(e) => setVendorSearch(e.target.value)}
-          className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm sm:max-w-xs"
-        />
-      </div>
-
-      {/* Data — card list on mobile, table from sm: up. Same filteredRows,
-          two renderings so small screens never get the 720px-wide table. */}
-      {filteredRows.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 bg-white px-4 py-10 text-center shadow-sm">
-          <p className="text-3xl">🍃</p>
-          <p className="mt-2 text-sm font-medium text-zinc-600">
-            {statusFilter === "ยกเลิก" ? "ยังไม่มีรายการที่ยกเลิกเลย" : "ยังไม่มีรายการตรงนี้เลย"}
-          </p>
-          <p className="mt-1 text-xs text-zinc-400">
-            {categoryFilter || vendorSearch
-              ? "ลองเปลี่ยนตัวกรอง หรือล้างคำค้นดูนะ"
-              : "พอมีบิลเข้ามา จะขึ้นให้เห็นตรงนี้เลย"}
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* Mobile card list */}
-          <div className="space-y-3 sm:hidden">
-            {filteredRows.map((row) => {
-              const cancelled = row.status === "ยกเลิก";
-              return (
-                <div
-                  key={row.id}
-                  className={`rounded-xl border p-4 shadow-sm ${cancelled ? "border-zinc-200 bg-zinc-50" : "border-zinc-200 bg-white"}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className={`truncate font-medium ${cancelled ? "text-zinc-400" : "text-zinc-800"}`}>
-                        {row.supplierNameTh}
-                        {row.supplierNameEn ? ` (${row.supplierNameEn})` : ""}
-                      </p>
-                      <p className="text-xs text-zinc-400">
-                        {row.billDate} · {row.recordedBy}
-                      </p>
+          <>
+            {/* Phone: one group per row */}
+            <ul className="space-y-3 md:hidden">
+              {filteredRows.map((row) => {
+                const cancelled = row.status === "ยกเลิก";
+                return (
+                  <li key={row.id} className="min-w-0 rounded-[22px] bg-[var(--surface)] p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[13px] tabular-nums text-[var(--muted)]">
+                          {row.id} · {formatThaiDate(row.billDate)}
+                        </p>
+                        <h3 className="mt-0.5 break-words text-[17px] font-bold leading-snug text-[var(--ink)]">{row.supplierNameTh}</h3>
+                      </div>
+                      <StatusBadge status={row.status} className="shrink-0" />
                     </div>
-                    <span
-                      className={`inline-block shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${STATUS_BADGE[row.status]}`}
-                    >
-                      {row.status}
-                    </span>
-                  </div>
-
-                  {cancelled && row.note && (
-                    <p className="mt-2 text-xs text-zinc-400">เหตุผลที่ยกเลิก: {row.note}</p>
-                  )}
-
-                  {row.receiptFileLink && (
-                    <div className="mt-3">
-                      <ReceiptViewer link={row.receiptFileLink} label="ใบเสร็จ" />
+                    {row.expenseDetail && <p className="mt-2 break-words text-[13px] text-[var(--muted)]">{row.expenseDetail}</p>}
+                    <p className="mt-1.5 break-words text-[13px] text-[var(--muted)]">เลขที่เอกสาร {row.documentNumber || "— (ไม่มี)"}</p>
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--muted)]">
+                        <CategoryIcon category={row.odooCategory} size={20} />
+                        <span className="min-w-0">
+                          {categoryName(row.odooCategory)} · {row.fundType}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[15px] font-bold tabular-nums text-[var(--ink)]">{formatBaht(row.grandTotal)}</span>
                     </div>
-                  )}
-
-                  <div className="mt-3 flex items-center justify-between text-sm">
-                    <span className={cancelled ? "text-zinc-400" : "text-zinc-500"}>
-                      {row.odooCategory} · {row.fundType}
-                    </span>
-                    <span className={`font-semibold ${cancelled ? "text-zinc-400" : "text-zinc-800"}`}>
-                      {formatBaht(row.grandTotal)}
-                    </span>
-                  </div>
-
-                  {!cancelled && (
-                    <div className="mt-3 flex gap-2 border-t border-zinc-100 pt-3">
-                      {row.fundType === "เงินทดรองจ่าย" && (
-                        <button
-                          type="button"
-                          disabled={repaymentBusyId === row.id}
-                          onClick={() => handleToggleRepayment(row)}
-                          className={`flex-1 rounded-md px-3 py-2 text-xs font-medium disabled:opacity-50 ${
-                            row.repaymentStatus === "จ่ายคืนแล้ว"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-zinc-100 text-zinc-500"
-                          }`}
-                        >
-                          {row.repaymentStatus === "จ่ายคืนแล้ว" ? "จ่ายคืนแล้ว" : "ยังไม่จ่ายคืน"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openCancelModal(row)}
-                        className="flex-1 rounded-md border border-red-200 px-3 py-2 text-xs font-medium text-red-600"
-                      >
-                        ยกเลิก
+                    {cancelled && <CancelReason note={row.note} />}
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <button type="button" onClick={() => setDetailId(row.id)} className={buttonClass("ghost", "md", "-ml-3")}>
+                        <Icon name="receipt-doc" size={19} />
+                        ดูรายละเอียด
                       </button>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  </li>
+                );
+              })}
+            </ul>
 
-          {/* Table, sm: and up */}
-          <div className="hidden overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm sm:block">
-            <table className="w-full min-w-[720px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 text-left text-xs font-bold text-zinc-400">
-                  <th className="px-4 py-3">วันที่</th>
-                  <th className="px-4 py-3">ผู้บันทึก</th>
-                  <th className="px-4 py-3">ร้านค้า</th>
-                  <th className="px-4 py-3">หมวดหมู่</th>
-                  <th className="px-4 py-3">ยอดเงิน</th>
-                  <th className="px-4 py-3">ประเภทเงิน</th>
-                  <th className="px-4 py-3">สถานะ</th>
-                  <th className="px-4 py-3">จ่ายคืน</th>
-                  <th className="px-4 py-3"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.map((row) => {
-                  const cancelled = row.status === "ยกเลิก";
-                  return (
-                    <tr key={row.id} className={`border-t border-zinc-100 ${cancelled ? "bg-zinc-50" : ""}`}>
-                      <td className={`px-4 py-3 ${cancelled ? "text-zinc-400" : "text-zinc-600"}`}>{row.billDate}</td>
-                      <td className={`px-4 py-3 ${cancelled ? "text-zinc-400" : "text-zinc-600"}`}>{row.recordedBy}</td>
-                      <td className={`px-4 py-3 font-medium ${cancelled ? "text-zinc-400" : "text-zinc-800"}`}>
-                        {row.supplierNameTh}
-                        {row.supplierNameEn ? ` (${row.supplierNameEn})` : ""}
-                        {cancelled && row.note && (
-                          <p className="mt-0.5 text-xs font-normal text-zinc-400">เหตุผลที่ยกเลิก: {row.note}</p>
-                        )}
-                      </td>
-                      <td className={`px-4 py-3 ${cancelled ? "text-zinc-400" : "text-zinc-600"}`}>{row.odooCategory}</td>
-                      <td className={`px-4 py-3 font-semibold ${cancelled ? "text-zinc-400" : "text-zinc-800"}`}>
-                        {formatBaht(row.grandTotal)}
-                      </td>
-                      <td className={`px-4 py-3 ${cancelled ? "text-zinc-400" : "text-zinc-500"}`}>{row.fundType}</td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span
-                          className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${STATUS_BADGE[row.status]}`}
-                        >
-                          {row.status}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        {row.fundType === "เงินทดรองจ่าย" && !cancelled ? (
-                          <button
-                            type="button"
-                            disabled={repaymentBusyId === row.id}
-                            onClick={() => handleToggleRepayment(row)}
-                            className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium disabled:opacity-50 ${
-                              row.repaymentStatus === "จ่ายคืนแล้ว"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-zinc-100 text-zinc-500"
-                            }`}
-                          >
-                            {row.repaymentStatus === "จ่ายคืนแล้ว" ? "จ่ายคืนแล้ว" : "ยังไม่จ่ายคืน"}
-                          </button>
-                        ) : (
-                          <span className="text-zinc-300">-</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        {!cancelled && (
-                          <button
-                            type="button"
-                            onClick={() => openCancelModal(row)}
-                            className="text-xs font-medium text-red-600 underline-offset-2 hover:underline"
-                          >
-                            ยกเลิก
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+            {/* Desktop table */}
+            <div className="hidden min-w-0 overflow-x-auto rounded-[22px] bg-[var(--surface)] px-2.5 py-1 md:block">
+              <table className="w-full min-w-[980px] border-collapse text-[15px]">
+                <thead>
+                  <tr className="text-left text-[13px] font-bold text-[var(--muted)]">
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">รหัสรายการ</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">วันที่ในบิล</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">เลขที่เอกสาร</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">ซัพพลายเออร์</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">หมวดหมู่</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">ประเภทเงิน</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2 text-right">ยอดรวม</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2">สถานะ</th>
+                    <th className="whitespace-nowrap border-b border-[var(--line)] px-2.5 py-2 text-center">รายละเอียด</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map((row) => {
+                    const cancelled = row.status === "ยกเลิก";
+                    return (
+                      <tr key={row.id} className="border-b border-[var(--line)] align-middle last:border-b-0">
+                        <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums text-[var(--ink)]">{row.id}</td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums text-[var(--ink)]">{formatThaiDate(row.billDate)}</td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-[var(--ink)]">{row.documentNumber || "— (ไม่มี)"}</td>
+                        <td className="px-2.5 py-1.5 text-[var(--ink)]">
+                          {row.supplierNameTh}
+                          {cancelled && (
+                            <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                              <span className="font-bold">เหตุผลการยกเลิก:</span> {row.note || "ไม่มีข้อมูลเหตุผล"}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-[var(--ink)]" title={row.odooCategory}>
+                          <span className="flex items-center gap-2">
+                            <CategoryIcon category={row.odooCategory} size={25} />
+                            <span className="min-w-0">{categoryName(row.odooCategory)}</span>
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-[var(--ink)]">{row.fundType}</td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums text-[var(--ink)]">{formatBaht(row.grandTotal)}</td>
+                        <td className="px-2.5 py-1.5">
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5">
+                          <div className="flex items-center justify-center gap-1">
+                            <IconButton
+                              icon="receipt-doc"
+                              label={`ดูรายละเอียด ${row.id}`}
+                              variant="secondary"
+                              onClick={() => setDetailId(row.id)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </section>
+
+      {detailRow && (
+        <DetailPanel
+          row={detailRow}
+          onClose={() => setDetailId(null)}
+          onCancel={() => openCancelModal(detailRow)}
+          onToggleRepayment={() => handleToggleRepayment(detailRow)}
+          repaymentBusy={repaymentBusyId === detailRow.id}
+          repaymentError={repaymentError}
+        />
+      )}
 
       {/* Cancel-reason modal — pops up instead of an inline row so the flow
           stays usable on a phone. */}
       {cancelModalRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-            <h3 className="text-sm font-bold text-zinc-900">ยกเลิกรายการ</h3>
-            <p className="mt-1 text-xs text-zinc-500">
-              {cancelModalRow.supplierNameTh} · {formatBaht(cancelModalRow.grandTotal)}
-            </p>
-            <label className="mt-4 block text-xs font-medium text-zinc-600">เหตุผลที่ยกเลิก (จำเป็น)</label>
-            <textarea
-              autoFocus
-              rows={3}
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="เช่น กรอกยอดผิด, ซ้ำกับรายการอื่น..."
-              className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
-            />
-            {cancelError && <p className="mt-2 text-xs text-red-700">{cancelError}</p>}
-            <div className="mt-4 flex gap-2">
-              <button
-                type="button"
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] px-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-modal-title"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setCancelModalRow(null);
+            }}
+            className="mu-pop w-full max-w-[430px] rounded-[24px] bg-[var(--surface)] p-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 id="cancel-modal-title" className="pt-2 text-[21px] font-bold leading-snug text-[var(--ink)]">
+                ยกเลิกรายการ {cancelModalRow.id}
+              </h3>
+              <IconButton
+                icon="close"
+                label="ปิด"
+                variant="secondary"
                 disabled={cancelBusyId === cancelModalRow.id}
                 onClick={closeCancelModal}
-                className="flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-700 transition-colors hover:bg-zinc-100"
+              />
+            </div>
+            <p className="mt-2 text-[13px] text-[var(--muted)]">
+              {cancelModalRow.supplierNameTh} · {formatBaht(cancelModalRow.grandTotal)}
+              {cancelModalRow.expenseDetail ? ` · ${cancelModalRow.expenseDetail}` : ""}
+            </p>
+            <div className={`mt-4 border-b border-[var(--line)] ${cancelError ? "-mx-2 rounded-[10px] bg-[var(--pink)] px-2" : ""}`}>
+              <label htmlFor="cancel-reason" className="block pt-1.5 text-[13px] font-bold text-[var(--ink)]">
+                เหตุผลที่ยกเลิก<span className="text-[var(--danger)]"> *</span>
+              </label>
+              <textarea
+                id="cancel-reason"
+                autoFocus
+                rows={3}
+                value={cancelReason}
+                aria-invalid={cancelError ? true : undefined}
+                aria-describedby={cancelError ? "cancel-reason-error" : undefined}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="เช่น กรอกยอดผิด, ซ้ำกับรายการอื่น..."
+                className="mt-1 block w-full min-w-0 resize-y rounded-[10px] border border-transparent bg-transparent px-2 py-2 text-[16px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:bg-[var(--mint)] focus:outline-none"
+              />
+              {cancelError && (
+                <p id="cancel-reason-error" className="flex items-center gap-1.5 pb-1.5 text-[13px] font-bold text-[var(--danger)]">
+                  <Icon name="warning" size={15} />
+                  {cancelError}
+                </p>
+              )}
+            </div>
+            <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+              <ActionButton
+                variant="ghost"
+                size="lg"
+                disabled={cancelBusyId === cancelModalRow.id}
+                onClick={closeCancelModal}
               >
                 ปิด
-              </button>
-              <button
-                type="button"
+              </ActionButton>
+              <ActionButton
+                variant="danger"
+                size="lg"
                 disabled={cancelBusyId === cancelModalRow.id}
                 onClick={() => void confirmCancel(cancelModalRow)}
-                className="flex-1 rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {cancelBusyId === cancelModalRow.id ? "กำลังยกเลิก..." : "ยืนยันยกเลิกรายการ"}
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Gray "เหตุผลการยกเลิก" block on a cancelled row (the cancelled log). */
+function CancelReason({ note }: { note: string }) {
+  return (
+    <div className="mt-3 flex items-start gap-2.5 rounded-[14px] bg-[#E6EBE9] px-3 py-2.5 text-[13px] text-[var(--muted)]">
+      <Icon name="receipt-doc" size={16} className="mt-0.5" />
+      <div className="min-w-0">
+        <p className="font-bold">เหตุผลการยกเลิก</p>
+        <p className="break-words">{note || "ไม่มีข้อมูลเหตุผล"}</p>
+      </div>
+    </div>
+  );
+}
+
+function DetailField({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className={`min-w-0 ${wide ? "col-span-2" : ""}`}>
+      <dt className="text-[13px] text-[var(--muted)]">{label}</dt>
+      <dd className="mt-0.5 break-words text-[15px] font-bold text-[var(--ink)]">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Row details: a bottom sheet on phones, a right-hand panel on desktop.
+ * Holds what the list leaves out — every field, the receipt (thumbnail,
+ * full-screen view, Drive link), the repayment switch for advances and the
+ * cancel action.
+ */
+function DetailPanel({
+  row,
+  onClose,
+  onCancel,
+  onToggleRepayment,
+  repaymentBusy,
+  repaymentError,
+}: {
+  row: ExpenseRow;
+  onClose: () => void;
+  onCancel: () => void;
+  onToggleRepayment: () => void;
+  repaymentBusy: boolean;
+  repaymentError: string | null;
+}) {
+  const cancelled = row.status === "ยกเลิก";
+  const code = categoryCode(row.odooCategory);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end bg-[var(--scrim)] md:items-stretch md:justify-end" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-panel-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
+        }}
+        className="flex max-h-[88dvh] w-full flex-col rounded-t-[24px] bg-[var(--surface)] md:h-full md:max-h-none md:w-[480px] md:rounded-l-[24px] md:rounded-tr-none"
+      >
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-[var(--line-strong)] md:hidden" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-2">
+          <h3 id="detail-panel-title" className="text-[21px] font-bold text-[var(--ink)]">
+            รายละเอียด {row.id}
+          </h3>
+          <IconButton icon="close" label="ปิดรายละเอียด" variant="secondary" onClick={onClose} autoFocus />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <StatusBadge status={row.status} />
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+            <DetailField label="รหัสรายการ">{row.id}</DetailField>
+            <DetailField label="วันที่ในบิล">{formatThaiDate(row.billDate)}</DetailField>
+            <DetailField label="ซัพพลายเออร์">
+              {row.supplierNameTh}
+              {row.supplierNameEn && <span className="block text-[13px] font-normal text-[var(--muted)]">{row.supplierNameEn}</span>}
+            </DetailField>
+            <DetailField label="รายละเอียดค่าใช้จ่าย">{row.expenseDetail || "—"}</DetailField>
+            <DetailField label="หมวดหมู่">
+              <span className="flex items-start gap-2">
+                <CategoryIcon category={row.odooCategory} size={25} />
+                <span className="min-w-0">
+                  {categoryName(row.odooCategory)}
+                  {code && <span className="block text-[13px] font-normal text-[var(--muted)]">{code}</span>}
+                </span>
+              </span>
+            </DetailField>
+            <DetailField label="ประเภทเงิน">{row.fundType}</DetailField>
+            <DetailField label="ยอดรวม">
+              <span className="tabular-nums">{formatBaht(row.grandTotal)}</span>
+            </DetailField>
+            <DetailField label="สถานะ">{row.status}</DetailField>
+            <DetailField label="ผู้บันทึก">{row.recordedBy}</DetailField>
+            <DetailField label="เลขที่เอกสาร">{row.documentNumber || "— (ไม่มี)"}</DetailField>
+            {row.note && (
+              <DetailField label={cancelled ? "เหตุผลการยกเลิก" : "หมายเหตุ"} wide>
+                <span className="font-normal">{row.note}</span>
+              </DetailField>
+            )}
+          </dl>
+
+          {row.fundType === "เงินทดรองจ่าย" && !cancelled && (
+            <div className="mt-4 border-y border-[var(--line)]">
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3">
+                <span className="text-[13px] font-bold text-[var(--ink)]">สถานะจ่ายคืน</span>
+                <span className="flex items-center gap-2 text-[15px] font-bold text-[var(--ink)]">
+                  <input
+                    type="checkbox"
+                    checked={row.repaymentStatus === "จ่ายคืนแล้ว"}
+                    disabled={repaymentBusy}
+                    onChange={onToggleRepayment}
+                    className="h-[19px] w-[19px] accent-[var(--brand)]"
+                  />
+                  จ่ายคืนแล้ว
+                </span>
+              </label>
+              {repaymentError && <p className="pb-2 text-[13px] font-bold text-[var(--danger)]">{repaymentError}</p>}
+            </div>
+          )}
+
+          <div className="mt-5">
+            <p className="mb-2 text-[13px] font-bold text-[var(--ink)]">ใบเสร็จ</p>
+            {row.receiptFileLink ? (
+              <ReceiptViewer link={row.receiptFileLink} label="ใบเสร็จ" />
+            ) : (
+              <p className="text-[13px] text-[var(--muted)]">ไม่มีไฟล์ใบเสร็จ</p>
+            )}
+          </div>
+        </div>
+        {!cancelled && (
+          <div className="border-t border-[var(--line)] px-4 pb-[max(env(safe-area-inset-bottom),1rem)] pt-2">
+            <ActionButton variant="quietDanger" className="w-full" onClick={onCancel}>
+              <Icon name="delete" size={19} />
+              ยกเลิกรายการ
+            </ActionButton>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

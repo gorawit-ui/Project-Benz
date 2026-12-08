@@ -4,6 +4,9 @@ import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
 import { uploadReceiptFile } from "@/lib/drive";
 import { formatThaiMonthLabel } from "@/lib/month";
+import { RECEIPT_TYPES, sniffMime } from "@/lib/fileType";
+import { readFormData } from "@/lib/requestBody";
+import { logError } from "@/lib/log";
 
 /** Uploading a multi-MB receipt photo to Drive can outrun Vercel's 10s default. */
 export const maxDuration = 60;
@@ -44,15 +47,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const formData = await req.formData();
+  const read = await readFormData(req);
+  if (!read.ok) return read.response;
+  const formData = read.form;
   const file = formData.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "missing file" }, { status: 400 });
   }
 
   const supplierName = sanitizeForFilename((formData.get("supplierName") as string) || file.name || "receipt");
-  const mimeType = file.type || "application/octet-stream";
   const buffer = Buffer.from(await file.arrayBuffer());
+  // The real type, from the bytes — the claimed one can't be trusted (see lib/fileType.ts).
+  const mimeType = sniffMime(buffer);
+  if (!mimeType || !RECEIPT_TYPES.includes(mimeType)) {
+    return NextResponse.json({ error: "รองรับเฉพาะไฟล์ JPG, PNG หรือ PDF" }, { status: 415 });
+  }
 
   // แยกโฟลเดอร์ตามเดือน (พ.ศ.), e.g. "2569-08 สิงหาคม".
   const monthFolderName = formatThaiMonthLabel(new Date());
@@ -69,7 +78,7 @@ export async function POST(req: NextRequest) {
     );
     return NextResponse.json(result);
   } catch (err) {
-    console.error("POST /api/upload failed", err);
+    logError("POST /api/upload failed", err);
     return NextResponse.json({ error: "อัปโหลดไฟล์ขึ้น Google Drive ไม่สำเร็จ" }, { status: 500 });
   }
 }

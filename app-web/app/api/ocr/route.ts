@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { extractReceiptData } from "@/lib/ocr";
+import { logError } from "@/lib/log";
+import { getTeamByKey } from "@/lib/teams";
+import { readFormData } from "@/lib/requestBody";
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "application/pdf"];
 
@@ -25,8 +28,13 @@ export async function POST(req: NextRequest) {
   if (!session?.accessToken) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (!getTeamByKey(session.team?.key)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
-  const formData = await req.formData();
+  const read = await readFormData(req);
+  if (!read.ok) return read.response;
+  const formData = read.form;
   const file = formData.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "ไม่พบไฟล์ที่แนบมา" }, { status: 400 });
@@ -48,7 +56,7 @@ export async function POST(req: NextRequest) {
     // reporting success over an empty form.
     return NextResponse.json({ data, failure });
   } catch (err) {
-    console.error("POST /api/ocr failed", err);
+    logError("POST /api/ocr failed", err);
     return NextResponse.json({ error: "อ่านข้อมูลจากใบเสร็จไม่สำเร็จ กรุณากรอกข้อมูลเอง" }, { status: 500 });
   }
 }

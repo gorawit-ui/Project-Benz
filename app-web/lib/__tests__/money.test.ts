@@ -9,7 +9,7 @@
  * can a screenshot.
  */
 import { describe, it, expect } from "vitest";
-import { sumPettyCashForMonth, classifyFundType, PETTY_CASH_MONTHLY_THRESHOLD } from "../pettyCash";
+import { sumPettyCashForMonth, classifyFundType, classifyBatchFundTypes, PETTY_CASH_MONTHLY_THRESHOLD } from "../pettyCash";
 import { findDuplicateExpense } from "../duplicateCheck";
 import { monthLabelForBillDate, isMonthTabName } from "../month";
 import { numberToThaiBahtText } from "../thaiBahtText";
@@ -190,5 +190,42 @@ describe("driveFileIdFromLink", () => {
   it("returns null for anything unrecognisable, so callers can fall back", () => {
     expect(driveFileIdFromLink("")).toBeNull();
     expect(driveFileIdFromLink("https://example.com/nope")).toBeNull();
+  });
+});
+
+describe("classifyBatchFundTypes (the ฿20,000 rule across a batch)", () => {
+  const bill = (grandTotal: number, extra: Partial<{ billDate: string; locked: boolean; fundType: "เงินสดย่อย" | "เงินทดรองจ่าย" }> = {}) => ({
+    billDate: "2026-08-15",
+    grandTotal,
+    fundType: "เงินสดย่อย" as const,
+    locked: false,
+    ...extra,
+  });
+
+  it("files bills past the ceiling as เงินทดรองจ่าย, counting earlier bills in the same batch", () => {
+    const existing = [row({ grandTotal: 18000 })];
+    expect(classifyBatchFundTypes(existing, [bill(1500), bill(1000), bill(500)])).toEqual([
+      "เงินสดย่อย", // 19,500
+      "เงินทดรองจ่าย", // would be 20,500
+      "เงินสดย่อย", // 20,000 exactly still fits
+    ]);
+  });
+
+  it("keeps a fund type the user picked, but still counts it against the fund", () => {
+    const result = classifyBatchFundTypes([], [bill(19000, { locked: true }), bill(2000)]);
+    expect(result).toEqual(["เงินสดย่อย", "เงินทดรองจ่าย"]);
+    expect(classifyBatchFundTypes([], [bill(500, { locked: true, fundType: "เงินทดรองจ่าย" })])).toEqual(["เงินทดรองจ่าย"]);
+  });
+
+  it("counts each month against its own ceiling", () => {
+    const existing = [row({ grandTotal: 20000 })]; // August is full
+    expect(classifyBatchFundTypes(existing, [bill(100), bill(100, { billDate: "2026-09-01" })])).toEqual(["เงินทดรองจ่าย", "เงินสดย่อย"]);
+  });
+});
+
+describe("findDuplicateExpense ignores cancelled rows", () => {
+  it("lets a bill be re-entered after its wrong version was cancelled", () => {
+    const cancelled = row({ status: "ยกเลิก", supplierNameTh: "ร้านค้า", grandTotal: 1000, billDate: "2026-08-10" });
+    expect(findDuplicateExpense([cancelled], { supplierNameTh: "ร้านค้า", grandTotal: 1000, billDate: "2026-08-10" })).toBeNull();
   });
 });

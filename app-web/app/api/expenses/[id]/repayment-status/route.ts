@@ -3,6 +3,10 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
 import { updateExpenseRowRepaymentStatus, type RepaymentStatus } from "@/lib/sheets";
+import { logError } from "@/lib/log";
+import { RowNotFoundError } from "@/lib/sheets";
+import { isMonthTabName } from "@/lib/month";
+import { readJsonObject } from "@/lib/requestBody";
 
 const VALID_REPAYMENT_STATUSES: RepaymentStatus[] = ["จ่ายคืนแล้ว", "ยังไม่จ่ายคืน"];
 
@@ -23,12 +27,9 @@ export async function POST(
 
   const { id } = await params;
 
-  let body: { repaymentStatus?: string; monthTab?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJsonObject<{ repaymentStatus?: string; monthTab?: string }>(req);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
   const repaymentStatus = body.repaymentStatus as RepaymentStatus | undefined;
   if (!repaymentStatus || !VALID_REPAYMENT_STATUSES.includes(repaymentStatus)) {
@@ -37,6 +38,9 @@ export async function POST(
 
   if (!body.monthTab || typeof body.monthTab !== "string") {
     return NextResponse.json({ error: "missing monthTab" }, { status: 400 });
+  }
+  if (!isMonthTabName(body.monthTab)) {
+    return NextResponse.json({ error: "invalid monthTab" }, { status: 400 });
   }
 
   try {
@@ -49,7 +53,8 @@ export async function POST(
     );
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error(`POST /api/expenses/${id}/repayment-status failed`, err);
+    if (err instanceof RowNotFoundError) return NextResponse.json({ error: err.message }, { status: 404 });
+    logError(`POST /api/expenses/${id}/repayment-status failed`, err);
     return NextResponse.json({ error: "อัปเดตสถานะจ่ายคืนไม่สำเร็จ" }, { status: 500 });
   }
 }

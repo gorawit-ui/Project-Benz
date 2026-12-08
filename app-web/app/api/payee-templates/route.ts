@@ -9,6 +9,9 @@ import {
   deletePayeeTemplate,
   type PayeeTemplate,
 } from "@/lib/payeeTemplates";
+import { logError } from "@/lib/log";
+import { IMAGE_TYPES, sniffMime } from "@/lib/fileType";
+import { readFormData } from "@/lib/requestBody";
 
 /** Drive subfolder the saved ID-card images live in. */
 const ID_CARD_FOLDER = "บัตรประชาชน (Template)";
@@ -36,7 +39,7 @@ export async function GET() {
     const templates = await listPayeeTemplates(ctx.session.accessToken!, ctx.team.sheetId!);
     return NextResponse.json({ templates });
   } catch (err) {
-    console.error("GET /api/payee-templates failed", err);
+    logError("GET /api/payee-templates failed", err);
     return NextResponse.json({ error: "โหลดรายชื่อที่บันทึกไว้ไม่สำเร็จ" }, { status: 500 });
   }
 }
@@ -51,7 +54,9 @@ export async function POST(req: NextRequest) {
   if ("error" in ctx) return ctx.error;
   const { session, team } = ctx;
 
-  const formData = await req.formData();
+  const read = await readFormData(req);
+  if (!read.ok) return read.response;
+  const formData = read.form;
   const payeeName = ((formData.get("payeeName") as string) || "").trim();
   const idNumber = ((formData.get("idNumber") as string) || "").trim();
 
@@ -74,13 +79,17 @@ export async function POST(req: NextRequest) {
         );
       }
       const buffer = Buffer.from(await idCardImage.arrayBuffer());
-      const extension = idCardImage.name.includes(".") ? idCardImage.name.split(".").pop() : "jpg";
+      const sniffed = sniffMime(buffer);
+      if (!sniffed || !IMAGE_TYPES.includes(sniffed)) {
+        return NextResponse.json({ error: "รูปบัตรต้องเป็นไฟล์ JPG หรือ PNG" }, { status: 415 });
+      }
+      const extension = sniffed === "image/png" ? "png" : "jpg";
       const uploaded = await uploadReceiptFile(
         session.accessToken!,
         team.sheetId!,
         team.driveRootFolderId,
         ID_CARD_FOLDER,
-        { buffer, mimeType: idCardImage.type || "image/jpeg" },
+        { buffer, mimeType: sniffed },
         `บัตรประชาชน-${payeeName}.${extension}`
       );
       idCardFileId = uploaded.fileId;
@@ -98,7 +107,7 @@ export async function POST(req: NextRequest) {
     await savePayeeTemplate(session.accessToken!, team.sheetId!, template);
     return NextResponse.json({ template }, { status: 201 });
   } catch (err) {
-    console.error("POST /api/payee-templates failed", err);
+    logError("POST /api/payee-templates failed", err);
     return NextResponse.json({ error: "บันทึกข้อมูลผู้รับเงินไม่สำเร็จ" }, { status: 500 });
   }
 }
@@ -117,7 +126,7 @@ export async function DELETE(req: NextRequest) {
     await deletePayeeTemplate(ctx.session.accessToken!, ctx.team.sheetId!, payeeName);
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("DELETE /api/payee-templates failed", err);
+    logError("DELETE /api/payee-templates failed", err);
     return NextResponse.json({ error: "ลบข้อมูลผู้รับเงินไม่สำเร็จ" }, { status: 500 });
   }
 }
