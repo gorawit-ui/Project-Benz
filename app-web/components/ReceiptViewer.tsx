@@ -97,7 +97,21 @@ export default function ReceiptViewer({
         </div>
       );
     }
-    return driveLink("เปิดไฟล์ใน Drive");
+    // Same tile as an image receipt, with a file icon where the thumbnail
+    // would be (usually a PDF), so every card keeps the same shape.
+    return (
+      <div className="grid gap-1">
+        <div className="flex min-w-0 items-center gap-3 rounded-[14px] bg-[var(--surface-subtle)] p-2.5">
+          <span className="grid h-[68px] w-[54px] shrink-0 place-items-center border border-[var(--line)] bg-white text-[var(--muted)]" aria-hidden="true">
+            <Icon name="pdf" size={26} />
+          </span>
+          <div className="min-w-0">
+            <span className="block text-[13px] font-bold text-[var(--ink)] [overflow-wrap:anywhere]">{name ?? label}</span>
+            {driveLink("เปิดไฟล์ใน Drive")}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

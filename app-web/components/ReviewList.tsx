@@ -5,7 +5,7 @@ import type { ExpenseRow } from "@/lib/sheets";
 import ReceiptViewer, { ReceiptThumb } from "./ReceiptViewer";
 import EditExpenseDialog from "./EditExpenseDialog";
 import { BlurFade } from "./magic";
-import { ActionButton, CategoryIcon, DuplicateBadge, EmptyState, Group, ILLUSTRATION, Icon, IconButton, Notice, Skeleton, StatusBadge } from "./ui";
+import { ActionButton, CategoryLabel, DuplicateBadge, EmptyState, Group, ILLUSTRATION, Icon, IconButton, Notice, Skeleton, StatusBadge } from "./ui";
 
 type NeedsFixItem = { monthTab: string; row: ExpenseRow };
 
@@ -512,10 +512,7 @@ export default function ReviewList() {
         {
           label: "หมวดหมู่",
           value: (
-            <span className="mt-0.5 flex items-center gap-2">
-              <CategoryIcon category={row.odooCategory} size={28} />
-              <span className="min-w-0">{row.odooCategory}</span>
-            </span>
+            <CategoryLabel category={row.odooCategory} className="mt-0.5" />
           ),
         },
       ]}

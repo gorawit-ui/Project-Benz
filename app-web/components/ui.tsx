@@ -253,6 +253,29 @@ export function CategoryIcon({ category, size = 28, className = "" }: { category
   );
 }
 
+/** Splits an Odoo category such as "[EXP00000000030] ค่าอาหาร" into its name and code. */
+export function splitCategory(category: string | null | undefined): { name: string; code: string } {
+  const value = (category ?? "").trim();
+  const code = /^\[([^\]]*)\]/.exec(value)?.[1] ?? "";
+  const name = value.replace(/^\[[^\]]*\]\s*/, "").trim() || value;
+  return { name, code };
+}
+
+/** Category as the design shows it: round icon, name in bold, code underneath. */
+export function CategoryLabel({ category, size = 28, className = "" }: { category: string | null | undefined; size?: number; className?: string }) {
+  const { name, code } = splitCategory(category);
+  if (!name) return <span className={`text-[var(--muted)] ${className}`}>—</span>;
+  return (
+    <span className={`flex min-w-0 items-center gap-2 ${className}`}>
+      <CategoryIcon category={category} size={size} />
+      <span className="min-w-0">
+        <span className="block font-bold leading-snug text-[var(--ink)]">{name}</span>
+        {code && <span className="block text-[13px] font-normal tabular-nums text-[var(--muted)]">{code}</span>}
+      </span>
+    </span>
+  );
+}
+
 /** 18–19px icon for a document type (ใบเสร็จรับเงิน, ใบกำกับภาษี …). */
 export function DocTypeIcon({ type, size = 19, className = "" }: { type: string | null | undefined; size?: number; className?: string }) {
   const markup = DOC_TYPE_ICONS[(type ?? "").trim()];

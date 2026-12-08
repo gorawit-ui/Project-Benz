@@ -492,15 +492,18 @@ export default function DashboardView() {
             <span className="font-bold text-[var(--muted)]">
               ใช้ไป <NumberTicker value={Math.round(pettyCashPercent)} format={(n) => `${Math.round(n)}%`} />
             </span>
-            <span className="text-[var(--muted)]">
-              เหลือ <NumberTicker value={pettyCashRemaining} format={formatCompactBaht} />
+            {/* The piggy sits in the row beside "เหลือ" (Round-07 54), so it can never cover the amount. */}
+            <span className="flex min-w-0 items-center gap-2 text-[var(--muted)]">
+              <span className="whitespace-nowrap">
+                เหลือ <NumberTicker value={pettyCashRemaining} format={formatCompactBaht} />
+              </span>
+              {/* eslint-disable-next-line @next/next/no-img-element -- small static decoration */}
+              <img src={ILLUSTRATION.spotPettyCash} alt="" width={48} height={48} className="pointer-events-none -my-2 h-12 w-12 shrink-0 md:h-14 md:w-14" />
             </span>
           </div>
           {pettyCashTone.note && (
-            <p className="mt-3 pr-16 text-[13px] font-bold text-[var(--warn)]">{pettyCashTone.note}</p>
+            <p className="mt-3 text-[13px] font-bold text-[var(--warn)]">{pettyCashTone.note}</p>
           )}
-          {/* eslint-disable-next-line @next/next/no-img-element -- small static decoration */}
-          <img src={ILLUSTRATION.spotPettyCash} alt="" className="pointer-events-none absolute bottom-2 right-3 h-[54px] w-auto md:h-[64px]" />
         </BlurFade>
 
         {/* เงินทดรองจ่าย */}
