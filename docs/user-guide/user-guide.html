@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>คู่มือการใช้งาน TDFB Expense</title>
+<style>
+@font-face{font-family:Noto;src:url("../../app-web/app/fonts/NotoSansThai-Regular.ttf");font-weight:400}
+@font-face{font-family:Noto;src:url("../../app-web/app/fonts/NotoSansThai-Bold.ttf");font-weight:700}
+@font-face{font-family:Noto;src:url("../../app-web/app/fonts/NotoSans-Regular.ttf");font-weight:400;unicode-range:U+0000-02FF,U+2000-206F}
+@font-face{font-family:Noto;src:url("../../app-web/app/fonts/NotoSans-Bold.ttf");font-weight:700;unicode-range:U+0000-02FF,U+2000-206F}
+:root{--brand:#176B52;--deep:#10523F;--ink:#172B29;--muted:#4D5D60;--mint:#E6F3ED;--line:#DFE7EC;--yellow:#FCF1CF;--pink:#F9E9EB}
+@page{size:A4;margin:14mm 14mm 16mm}
+*{box-sizing:border-box}
+body{margin:0;font:400 11.5pt/1.55 Noto,sans-serif;color:var(--ink)}
+h1,h2,h3,p{margin:0}
+.cover{padding:6mm 0 5mm;border-bottom:3px solid var(--brand);margin-bottom:6mm}
+.cover h1{font-size:25pt;line-height:1.2;color:var(--deep)}
+.cover p{color:var(--muted);margin-top:2mm}
+section{break-inside:avoid;margin:0 0 8mm}
+h2{font-size:15.5pt;color:var(--deep);display:flex;align-items:center;gap:3mm;margin-bottom:3mm}
+h2 .n{background:var(--brand);color:#fff;width:8mm;height:8mm;border-radius:2.5mm;display:grid;place-items:center;font-size:12pt;flex:none}
+.lead{color:var(--muted);margin-bottom:3mm}
+.row{display:grid;grid-template-columns:1fr auto;gap:6mm;align-items:start}
+.row.stack{grid-template-columns:1fr}
+.stack .shots{justify-content:flex-start;gap:6mm}
+.stack .shot{width:50mm}
+ol,ul{margin:0;padding-left:5.5mm}
+li{margin:0 0 1.6mm}
+b{font-weight:700}
+.shots{display:flex;gap:3.5mm;align-items:flex-start}
+.shot{width:40mm;flex:none;text-align:center}
+.shot .frame{position:relative;border:1px solid #BFCFC7;border-radius:3.5mm;overflow:hidden;box-shadow:0 1px 4px #0002;background:#fff}
+.shot img{display:block;width:100%}
+.shot small{display:block;font-size:8.5pt;color:var(--muted);margin-top:1.2mm;line-height:1.3}
+.pin{position:absolute;width:5mm;height:5mm;margin:-2.5mm 0 0 -2.5mm;border-radius:50%;background:#C0392B;color:#fff;font-size:8pt;font-weight:700;display:grid;place-items:center;border:1px solid #fff}
+.note{background:var(--yellow);border-radius:3mm;padding:2.4mm 3.5mm;margin-top:3mm;font-size:10.5pt}
+.tip{background:var(--mint);border-radius:3mm;padding:2.4mm 3.5mm;margin-top:3mm;font-size:10.5pt}
+table{border-collapse:collapse;width:100%;font-size:10.5pt}
+td,th{border-bottom:1px solid var(--line);padding:1.8mm 2mm;text-align:left;vertical-align:top}
+th{background:var(--mint);color:var(--deep)}
+.badge{display:inline-block;border-radius:1.5mm;padding:.3mm 2mm;font-weight:700;font-size:9.5pt;white-space:nowrap}
+.b1{background:#F6CC62}.b2{background:#225377;color:#fff}.b3{background:#155841;color:#fff}.b4{background:#8D2F35;color:#fff}.b5{background:#4E5A55;color:#fff}
+.pb{break-before:page}
+footer{color:var(--muted);font-size:9pt;margin-top:4mm}
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>คู่มือการใช้งาน TDFB Expense</h1>
+  <p>ระบบบันทึกและตรวจสอบค่าใช้จ่ายของทีม — ถ่ายรูปบิล ให้ระบบอ่านให้ ตรวจแล้วบันทึกลง Google Sheet และ Drive อัตโนมัติ</p>
+</div>
+
+<section>
+  <h2><span class="n">0</span>เริ่มต้นใช้งาน</h2>
+  <div class="row">
+    <div>
+      <ol>
+        <li>กด <b>เข้าสู่ระบบด้วย Google</b> แล้วเลือกบัญชี <b>@tdfb.co</b> ของตัวเอง (ใช้ Gmail ส่วนตัวไม่ได้)</li>
+        <li>เข้าครั้งแรกให้กด <b>อนุญาต</b> หนึ่งครั้ง ครั้งต่อไปจะเข้าได้เลย</li>
+        <li>ถ้าขึ้นว่า “บัญชีนี้ยังไม่มีสิทธิ์ใช้งาน” ให้แจ้งผู้ดูแลระบบเพื่อเพิ่มอีเมลเข้าทีม</li>
+      </ol>
+      <p style="margin-top:3mm"><b>เมนูหลัก 4 ปุ่ม</b> (บนมือถืออยู่แถบล่าง บนคอมอยู่แท็บด้านบน)</p>
+      <table style="margin-top:1.5mm">
+        <tr><td><b>บันทึกบิล</b></td><td>ถ่ายรูปหรือแนบไฟล์ใบเสร็จ แล้วบันทึกรายการ</td></tr>
+        <tr><td><b>ตรวจทาน</b></td><td>ดูรายการที่รอตรวจ กด “ตรวจแล้ว” หรือส่งกลับให้แก้</td></tr>
+        <tr><td><b>ภาพรวม</b></td><td>ดูยอดเงินสดย่อย เงินทดรองจ่าย และรายการทั้งหมดของเดือน</td></tr>
+        <tr><td><b>เอกสารรับเงิน</b></td><td>สร้างเอกสารรับเงิน (PDF) สำหรับบิลเงินสด</td></tr>
+      </table>
+      <div class="tip"><b>ปุ่มมุมขวาบน:</b> (1) รูปน้องบิลลี่ = แจ้งปัญหา · (2) ปุ่มลูกศรออก = ออกจากระบบ (ควรกดทุกครั้งถ้าใช้เครื่องร่วมกัน)</div>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/01-login.png"></div><small>หน้าเข้าสู่ระบบ</small></div>
+      <div class="shot"><div class="frame"><img src="images/02-menu-capture.png">
+        <span class="pin" style="left:76%;top:10.5%">1</span><span class="pin" style="left:90%;top:10.5%">2</span></div><small>หน้าแรก: เมนู 4 ปุ่มอยู่แถบล่าง</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">1</span>บันทึกบิล 1 ใบ</h2>
+  <div class="row stack">
+    <div>
+      <ol>
+        <li>กด <b>ถ่ายรูปใบเสร็จ</b> หรือ <b>แนบไฟล์</b> (รองรับ JPG, PNG, PDF)</li>
+        <li>รอสักครู่ ระบบ AI จะอ่านบิลและเติมข้อมูลในฟอร์มให้ — <b>ตรวจทุกช่องก่อนเสมอ</b> แก้ได้ทุกช่อง</li>
+        <li>ฟอร์มมี 3 ส่วน: <b>1 ประเภทเงินและหมวดหมู่</b> · <b>2 ผู้ขายและเอกสาร</b> · <b>3 ยอดเงิน</b></li>
+        <li>กด <b>บันทึกรายการ</b> ที่แถบล่าง รายการจะลง Google Sheet สถานะ <span class="badge b1">รอตรวจ</span> และรูปใบเสร็จเก็บใน Drive</li>
+        <li>หลังบันทึกเลือก <b>บันทึกบิลถัดไป</b> หรือ <b>ไปหน้าภาพรวม</b></li>
+      </ol>
+      <p style="margin-top:3mm"><b>ที่ควรรู้</b></p>
+      <ul>
+        <li><b>เงินสดย่อย / เงินทดรองจ่าย:</b> ระบบเลือกให้ตามวงเงินเงินสดย่อย ฿20,000 ต่อเดือน ถ้ารวมแล้วเกินวงเงิน บิลนั้นจะเป็นเงินทดรองจ่ายทั้งใบ (ไม่แบ่งครึ่ง) แก้เองได้</li>
+        <li><b>VAT:</b> ติ๊ก “เอกสารนี้มี VAT 7%” ระบบคำนวณ ก่อน VAT / VAT / ยอดรวม ให้ ปิดถ้าบิลไม่มี VAT</li>
+        <li><b>หมวดหมู่:</b> ถ้าขึ้นแถบฟ้า “ระบบแนะนำให้ ลองเช็กอีกครั้ง” แปลว่า AI เลือกให้ ช่วยดูว่าถูกไหม</li>
+        <li><b>ไม่มีรูป:</b> กด “กรอกข้อมูลเอง (ไม่มีรูป)” ที่หน้าแรก</li>
+      </ul>
+      <div class="note"><b>เตือนบิลซ้ำ:</b> ถ้าร้าน ยอด และวันที่ตรงกับรายการเดิม ระบบจะเตือน เลือก “กลับไปแก้ไข” หรือ “ยืนยันบันทึก (ไม่ซ้ำ)”<br>
+      <b>ไฟล์ PDF</b> ต้องไม่เกิน 4 MB (รูปถ่ายใหญ่ ระบบย่อให้เอง) · ถ้าเน็ตหลุดหรือปิดหน้า เปิดใหม่จะมีถามว่า <b>กู้คืน</b> ข้อมูลที่กรอกค้างไว้ไหม</div>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/03-form-top.png"></div><small>ฟอร์มหลัง AI อ่านบิล</small></div>
+      <div class="shot"><div class="frame"><img src="images/04-form-amounts.png"></div><small>ส่วนยอดเงิน + ปุ่มบันทึก</small></div>
+      <div class="shot"><div class="frame"><img src="images/05-form-success.png"></div><small>บันทึกสำเร็จ</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">2</span>บันทึกหลายบิลพร้อมกัน</h2>
+  <div class="row">
+    <div>
+      <ol>
+        <li>ที่หน้าแรก เลือกไฟล์ได้ <b>สูงสุด 20 ไฟล์</b> ต่อครั้ง</li>
+        <li>ระบบอ่านบิลทีละใบ (มีแถบบอกว่าอ่านถึงใบที่เท่าไร) ใบไหนอ่านเสร็จก็ตรวจและแก้ได้เลย</li>
+        <li>แต่ละบิลมีป้ายบอกสถานะ: <b>พร้อมบันทึก</b> หรือ <b>ยังมีข้อมูลที่ต้องตรวจ</b> (ระบบบอกว่าช่องไหนยังขาด)</li>
+        <li>กดปุ่มล่าง <b>บันทึก n บิลที่พร้อม</b> — บิลที่ยังไม่พร้อมจะอยู่ในหน้านี้ให้ตรวจต่อ</li>
+      </ol>
+      <div class="tip">บิลที่บันทึกแบบหลายบิลและตรวจครบ จะเป็นสถานะ <span class="badge b2">ตรวจแล้ว</span> ทันที และระบบจัดประเภทเงินสดย่อยตามวงเงินให้ด้วย ถ้ามีบิลซ้ำกับรายการเดิม จะมีป้ายแดง <b>อาจซ้ำกับ …</b> ให้ตรวจก่อนยืนยัน</div>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/06-batch.png"></div><small>ฟอร์มหลายบิล</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">3</span>ตรวจทาน</h2>
+  <div class="row">
+    <div>
+      <p class="lead">สำหรับคนตรวจรายการที่เพื่อนร่วมทีมบันทึกไว้</p>
+      <ol>
+        <li>แท็บ <b>รอตรวจ</b> แสดงรายการของเดือนที่เลือก (เปลี่ยนเดือนที่ “รอบเดือน”) กด <b>ดูใบเสร็จ</b> เพื่อเทียบกับข้อมูล</li>
+        <li>ถูกต้อง → กด <b>ตรวจแล้ว</b> (หรือติ๊กหลายรายการ แล้วกด “ตรวจแล้วที่เลือก”)</li>
+        <li>ไม่ถูกต้อง → พิมพ์เหตุผลในช่อง <b>หมายเหตุ</b> แล้วกด <b>ต้องแก้ไข</b> (ต้องใส่เหตุผลทุกครั้ง)</li>
+      </ol>
+      <p style="margin-top:3mm"><b>คนบันทึกที่ถูกส่งกลับ:</b></p>
+      <ol>
+        <li>เปิดแท็บ <b>ต้องแก้ไข (n)</b> จะเห็นเหตุผลที่ตรวจเขียนไว้</li>
+        <li>กด <b>แก้ไขแล้วส่งตรวจใหม่</b> แก้ข้อมูลแล้วบันทึก รายการกลับเป็น <span class="badge b1">รอตรวจ</span> (แก้ได้เฉพาะรายการของเดือนเดิม)</li>
+      </ol>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/07-review-list.png"></div><small>รายการรอตรวจ</small></div>
+      <div class="shot"><div class="frame"><img src="images/08-review-needsfix.png"></div><small>แท็บต้องแก้ไข</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">4</span>ภาพรวม</h2>
+  <div class="row stack">
+    <div>
+      <ul>
+        <li><b>เงินสดย่อย:</b> แถบแสดงยอดที่ใช้ไปจากวงเงิน ฿20,000 สีเขียว = ปกติ · <b>ส้ม</b> = ใช้ไปเกิน 80% (ใกล้เต็ม) · <b>แดง</b> = เต็มแล้ว บิลใหม่เดือนนี้จะเป็นเงินทดรองจ่ายอัตโนมัติ</li>
+        <li><b>เงินทดรองจ่าย:</b> ยอดที่ทีมสำรองจ่ายไปก่อน แยกตามบิล เมื่อบริษัทจ่ายคืนแล้วให้ติ๊ก <b>จ่ายคืนแล้ว</b> (ติ๊กผิดแก้กลับได้ในหน้ารายละเอียด)</li>
+        <li><b>หมวดหมู่:</b> ยอดรวมแยกตามหมวดหมู่ของ Odoo กด “ดูทั้งหมด” เพื่อดูทุกหมวด</li>
+        <li><b>รายการ:</b> กรองตามสถานะ หมวดหมู่ หรือค้นหาชื่อซัพพลายเออร์ได้</li>
+      </ul>
+      <p style="margin-top:3mm"><b>ดูรายละเอียด / ยกเลิกรายการ</b></p>
+      <ol>
+        <li>กด <b>ดูรายละเอียด</b> ที่รายการ จะเห็นข้อมูลครบและใบเสร็จ</li>
+        <li>ถ้าบันทึกผิด กด <b>ยกเลิกรายการ</b> แล้วใส่เหตุผล (บังคับ) — รายการจะหายจากรายการปกติ และยังดูย้อนหลังได้ที่ตัวกรองสถานะ <b>ประวัติที่ยกเลิก</b></li>
+      </ol>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/09-dashboard-top.png"></div><small>สรุปเงินสดย่อย / ทดรองจ่าย</small></div>
+      <div class="shot"><div class="frame"><img src="images/10-dashboard-list.png"></div><small>ตัวกรองและรายการ</small></div>
+      <div class="shot"><div class="frame"><img src="images/11-dashboard-detail.png"></div><small>รายละเอียดรายการ</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">5</span>เอกสารรับเงิน</h2>
+  <div class="row">
+    <div>
+      <p class="lead">ใช้เมื่อจ่ายเงินสดให้คนที่ไม่มีใบเสร็จ ระบบสร้าง PDF เอกสารรับเงินให้</p>
+      <ol>
+        <li>เลือก <b>ชื่อผู้รับเงิน</b> ที่เคยบันทึกไว้ หรือพิมพ์ชื่อใหม่ แล้วกรอก <b>เลขบัตรประชาชน</b> 13 หลัก</li>
+        <li>กรอก <b>ได้รับเงินจากบริษัทเป็นค่า…</b> และ <b>จำนวนเงิน</b> (ระบบเขียนจำนวนเงินเป็นตัวอักษรไทยให้เอง)</li>
+        <li>แนบ <b>รูปสำเนาบัตรประชาชน</b> (ถ่ายหรือแนบไฟล์) — ถ้าเลือกผู้รับเงินที่บันทึกไว้ จะใช้รูปเดิมได้</li>
+        <li>ติ๊ก <b>บันทึกผู้รับเงินคนนี้ไว้ใช้ครั้งหน้า</b> ถ้าอยากเลือกจากรายชื่อได้ครั้งต่อไป</li>
+        <li>ถ้าผูกกับบิลเงินสด เลือกที่ <b>ผูกกับบิลเงินสด (ถ้ามี)</b> (เลือกจากเดือนนี้หรือเดือนก่อนได้) ระบบจะแนบลิงก์เอกสารกลับไปที่รายการ</li>
+        <li>กด <b>สร้างเอกสารรับเงิน (.pdf)</b> → ได้ไฟล์ให้ <b>ดาวน์โหลด PDF</b> และเก็บสำเนาไว้ใน Drive (<b>เปิดใน Drive</b>)</li>
+      </ol>
+      <div class="tip">เลขบัตรประชาชนเป็นข้อมูลส่วนบุคคล ใช้เฉพาะในเอกสารนี้ ไม่ต้องส่งต่อทางแชท</div>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/12-receipt-form.png"></div><small>กรอกข้อมูลผู้รับเงิน</small></div>
+      <div class="shot"><div class="frame"><img src="images/13-receipt-evidence.png"></div><small>รูปบัตรและผูกกับบิลเงินสด</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">6</span>แจ้งปัญหา</h2>
+  <div class="row">
+    <div>
+      <ol>
+        <li>กดรูป <b>น้องบิลลี่</b> มุมขวาบน</li>
+        <li>เล่าว่าเกิดอะไรขึ้น (เช่น “AI อ่านยอดเงินผิด”) และแนบภาพหน้าจอได้</li>
+        <li>กด <b>ส่ง</b> — ข้อความจะไปถึงเบนซ์ทาง Slack ทันที</li>
+      </ol>
+    </div>
+    <div class="shots">
+      <div class="shot"><div class="frame"><img src="images/14-bug.png"></div><small>แจ้งปัญหา</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">7</span>ความหมายของสถานะ</h2>
+  <table>
+    <tr><th style="width:34mm">สถานะ</th><th>ความหมาย</th></tr>
+    <tr><td><span class="badge b1">รอตรวจ</span></td><td>บันทึกแล้ว รอเพื่อนร่วมทีมตรวจความถูกต้อง</td></tr>
+    <tr><td><span class="badge b2">ตรวจแล้ว</span></td><td>ตรวจครบแล้ว (บิลที่บันทึกแบบหลายบิลจะเป็นสถานะนี้ทันที)</td></tr>
+    <tr><td><span class="badge b3">นับเข้าระบบ</span></td><td>ขั้นสุดท้าย รายการถูกนับเข้าระบบบัญชีแล้ว</td></tr>
+    <tr><td><span class="badge b4">ต้องแก้ไข</span></td><td>ผู้ตรวจส่งกลับ ให้แก้ตามหมายเหตุแล้วส่งตรวจใหม่</td></tr>
+    <tr><td><span class="badge b5">ยกเลิก</span></td><td>ยกเลิกแล้ว (มีเหตุผลเก็บไว้) ไม่นับในยอดสรุป</td></tr>
+  </table>
+
+  <h2 style="margin-top:8mm"><span class="n">?</span>ถามบ่อย</h2>
+  <table>
+    <tr><td style="width:62mm"><b>AI อ่านบิลไม่ได้ / อ่านผิด</b></td><td>กด “อ่านใหม่อีกครั้ง” หรือกรอกเองได้ ระบบไม่บังคับให้ใช้ผลจาก AI</td></tr>
+    <tr><td><b>บันทึกแล้วรูปไม่ขึ้น</b></td><td>รูปเก็บใน Google Drive ของทีม ต้องล็อกอินด้วยบัญชี @tdfb.co ที่มีสิทธิ์เข้าโฟลเดอร์นั้น</td></tr>
+    <tr><td><b>บันทึกผิดแล้ว</b></td><td>ถ้ายังเป็น “รอตรวจ” ให้ผู้ตรวจกด “ต้องแก้ไข” แล้วแก้ใหม่ · ถ้าไม่ต้องการรายการนั้นแล้ว ใช้ “ยกเลิกรายการ” ที่หน้าภาพรวม</td></tr>
+    <tr><td><b>ข้อมูลอยู่ที่ไหน</b></td><td>รายการทั้งหมดอยู่ใน Google Sheet ของทีม (แท็บแยกตามเดือน) และไฟล์ใบเสร็จอยู่ใน Google Drive ของทีม</td></tr>
+    <tr><td><b>เจอปัญหาอื่น</b></td><td>กดรูปน้องบิลลี่มุมขวาบน เพื่อแจ้งปัญหา</td></tr>
+  </table>
+</section>
+
+<footer>ภาพประกอบในคู่มือใช้ข้อมูลตัวอย่าง ไม่ใช่ข้อมูลจริงของบริษัท</footer>
+</body>
+</html>
