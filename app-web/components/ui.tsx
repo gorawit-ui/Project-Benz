@@ -167,12 +167,16 @@ export function Segmented<T extends string>({
 
 // ---------------------------------------------------------------- actions
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "quietDanger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "outline" | "danger" | "quietDanger";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-[var(--brand)] text-white hover:bg-[var(--brand-deep)]",
   secondary: "bg-[var(--mint)] text-[var(--brand-deep)] hover:bg-[#D5EBDF]",
   ghost: "bg-transparent text-[var(--brand-deep)] hover:bg-[var(--mint)]",
+  // Raised white key: visible border with a thicker bottom edge, so file
+  // pickers (ถ่ายรูป / แนบไฟล์) read as pressable; it sinks when pressed.
+  outline:
+    "border border-[#BFCFC7] border-b-[3px] border-b-[#9FB6AA] bg-white text-[var(--brand-deep)] shadow-[0_2px_6px_rgb(23_43_41/8%)] hover:border-[var(--brand)] hover:border-b-[var(--brand-deep)] hover:bg-[#F5FBF8] active:translate-y-[2px] active:border-b active:shadow-none",
   danger: "bg-[var(--danger)] text-white hover:bg-[#74262B]",
   quietDanger: "bg-[var(--pink)] text-[var(--danger)] hover:bg-[#F3D9DC]",
 };

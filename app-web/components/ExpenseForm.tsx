@@ -658,11 +658,11 @@ export default function ExpenseForm({
             <div className="mt-1 flex items-center gap-2">
               <BilliMascot mood="idle" size="sm" decorative className="!w-14 max-md:!hidden" />
               <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
-                <button type="button" onClick={() => cameraInputRef.current?.click()} className={buttonClass("ghost", "md", "!px-2")}>
+                <button type="button" onClick={() => cameraInputRef.current?.click()} className={buttonClass("outline", "md", "!px-2")}>
                   <Icon name="camera" size={20} />
                   ถ่ายรูปใบเสร็จ
                 </button>
-                <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("ghost", "md", "!px-2")}>
+                <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("outline", "md", "!px-2")}>
                   <Icon name="attach" size={20} />
                   แนบไฟล์
                 </button>
@@ -950,14 +950,14 @@ export default function ExpenseForm({
             <button
               type="button"
               onClick={() => cameraInputRef.current?.click()}
-              className="group flex min-h-[58px] items-center gap-3 rounded-[14px] text-[13px] font-bold text-[var(--brand-deep)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--brand)] active:scale-[.97] md:min-h-11 md:gap-2 md:px-3 md:text-[15px] md:hover:bg-[var(--mint)]"
+              className="group flex min-h-[58px] items-center gap-3 rounded-[14px] text-[13px] font-bold text-[var(--brand-deep)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--brand)] active:scale-[.97] md:min-h-11 md:gap-2 md:border md:border-b-[3px] md:border-[#BFCFC7] md:border-b-[#9FB6AA] md:bg-white md:px-4 md:text-[15px] md:shadow-[0_2px_6px_rgb(23_43_41/8%)] md:hover:border-[var(--brand)] md:hover:border-b-[var(--brand-deep)] md:hover:bg-[#F5FBF8] md:active:translate-y-[2px] md:active:scale-100 md:active:border-b md:active:shadow-none"
             >
               <span className="order-2 grid h-[54px] w-[54px] shrink-0 place-items-center rounded-full bg-[var(--brand)] text-white shadow-[0_5px_12px_#17473735] group-hover:bg-[var(--brand-deep)] md:order-1 md:h-auto md:w-auto md:bg-transparent md:text-[var(--brand-deep)] md:shadow-none md:group-hover:bg-transparent">
                 <Icon name="camera" size={24} className="md:!h-5 md:!w-5" />
               </span>
               <span className="order-1 md:order-2">ถ่ายรูปใหม่</span>
             </button>
-            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("ghost", "md")}>
+            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("outline", "md")}>
               <Icon name="attach" size={20} />
               แนบไฟล์ใหม่
             </button>

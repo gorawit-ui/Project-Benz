@@ -152,7 +152,7 @@ export default function ReportBugButton() {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className={buttonClass("ghost", "md", "w-full min-w-0 text-[var(--ink)]")}
+                    className={buttonClass("outline", "md", "w-full min-w-0")}
                   >
                     <Icon name={screenshot ? "image" : "attach"} size={19} />
                     <span className="truncate">{screenshot ? screenshot.name : "แนบภาพหน้าจอ"}</span>

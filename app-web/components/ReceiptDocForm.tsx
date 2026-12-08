@@ -463,11 +463,11 @@ export default function ReceiptDocForm({ defaultPayeeName }: { defaultPayeeName:
           )}
 
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => cameraInputRef.current?.click()} className={buttonClass("ghost", "md", "text-[var(--ink)]")}>
+            <button type="button" onClick={() => cameraInputRef.current?.click()} className={buttonClass("outline", "md")}>
               <Icon name="camera" size={20} />
               ถ่ายรูปบัตร
             </button>
-            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("ghost", "md", "text-[var(--ink)]")}>
+            <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass("outline", "md")}>
               <Icon name="attach" size={20} />
               แนบไฟล์
             </button>
