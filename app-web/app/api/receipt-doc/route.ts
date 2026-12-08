@@ -6,6 +6,10 @@ import { generateReceiptDoc } from "@/lib/receiptDoc";
 import { formatThaiBuddhistDate, formatYyyymmdd } from "@/lib/thaiDate";
 import { uploadReceiptFile, downloadDriveFile, copyCashBillEvidenceBundle } from "@/lib/drive";
 import { listExpenseRows, updateExpenseRowReceiptDocLink } from "@/lib/sheets";
+import { logError } from "@/lib/log";
+import { IMAGE_TYPES, sniffMime } from "@/lib/fileType";
+import { readFormData } from "@/lib/requestBody";
+import { bangkokIsoDate, isMonthTabName } from "@/lib/month";
 
 // Dedicated Drive subfolder (under the team's driveRootFolderId) that every
 // generated เอกสารรับเงิน gets uploaded into, so it can be found again later.
@@ -43,17 +47,27 @@ export async function POST(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (!getTeamByKey(session.team?.key)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
-  const formData = await req.formData();
+  const read = await readFormData(req);
+  if (!read.ok) return read.response;
+  const formData = read.form;
   const payeeName = ((formData.get("payeeName") as string) || session.user?.name || "").trim();
   const idNumber = ((formData.get("idNumber") as string) || "").trim();
   const expenseDetail = ((formData.get("expenseDetail") as string) || "").trim();
   const amountNumber = Number(formData.get("amountNumber") ?? NaN);
-  const now = new Date();
+  // Noon of today's date in Bangkok, so the server's UTC clock can't make an
+  // early-morning document carry yesterday's date.
+  const now = new Date(`${bangkokIsoDate()}T12:00:00`);
   const docDate = ((formData.get("docDate") as string) || "").trim() || formatThaiBuddhistDate(now);
   const expenseRowId = ((formData.get("expenseRowId") as string) || "").trim();
   const monthTab = ((formData.get("monthTab") as string) || "").trim();
 
+  if (monthTab && !isMonthTabName(monthTab)) {
+    return NextResponse.json({ error: "invalid monthTab" }, { status: 400 });
+  }
   if (!payeeName || !idNumber || !expenseDetail || !Number.isFinite(amountNumber) || amountNumber <= 0) {
     return NextResponse.json({ error: "กรอกข้อมูลให้ครบ: ชื่อผู้รับเงิน, เลขบัตรประชาชน, รายละเอียด, จำนวนเงิน" }, { status: 400 });
   }
@@ -62,6 +76,10 @@ export async function POST(req: NextRequest) {
   const idCardImage = formData.get("idCardImage");
   if (idCardImage instanceof File && idCardImage.size > 0) {
     idCardImageBuffer = Buffer.from(await idCardImage.arrayBuffer());
+    const sniffed = sniffMime(idCardImageBuffer);
+    if (!sniffed || !IMAGE_TYPES.includes(sniffed)) {
+      return NextResponse.json({ error: "รูปบัตรต้องเป็นไฟล์ JPG หรือ PNG" }, { status: 415 });
+    }
   } else {
     // No file attached this time — if the form was filled from a saved payee
     // template, pull that payee's stored ID-card image back out of Drive so
@@ -73,7 +91,7 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // A missing/unreadable stored image must not block the document —
         // receiptDoc.ts falls back to its placeholder box.
-        console.error(`receipt-doc: could not read saved ID card ${idCardFileId}`, err);
+        logError(`receipt-doc: could not read saved ID card ${idCardFileId}`, err);
       }
     }
   }
@@ -151,7 +169,7 @@ export async function POST(req: NextRequest) {
                 );
                 headers["X-Cash-Bill-Bundle-Link"] = bundle.webViewLink;
               } catch (bundleErr) {
-                console.error("POST /api/receipt-doc: cash-bill bundle failed (non-fatal)", bundleErr);
+                logError("POST /api/receipt-doc: cash-bill bundle failed (non-fatal)", bundleErr);
                 headers["X-Cash-Bill-Bundle-Error"] = encodeURIComponent(
                   bundleErr instanceof Error ? bundleErr.message : "unknown error"
                 );
@@ -163,7 +181,7 @@ export async function POST(req: NextRequest) {
         }
       }
     } catch (uploadErr) {
-      console.error("POST /api/receipt-doc: Drive upload/link failed (non-fatal, download still proceeds)", uploadErr);
+      logError("POST /api/receipt-doc: Drive upload/link failed (non-fatal, download still proceeds)", uploadErr);
       // Surfaced as a header (not a failed response — the download must still
       // succeed) so a silent Drive-side failure is visible to the client
       // instead of only ever showing up in server logs nobody's watching.
@@ -174,7 +192,7 @@ export async function POST(req: NextRequest) {
 
     return new NextResponse(new Uint8Array(buffer), { status: 200, headers });
   } catch (err) {
-    console.error("POST /api/receipt-doc failed", err);
+    logError("POST /api/receipt-doc failed", err);
     return NextResponse.json({ error: "สร้างเอกสารรับเงินไม่สำเร็จ" }, { status: 500 });
   }
 }

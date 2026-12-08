@@ -1,17 +1,29 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Prompt } from "next/font/google";
+import localFont from "next/font/local";
 import SessionProviderWrapper from "@/components/SessionProviderWrapper";
 import NavBar from "@/components/NavBar";
 import ReportBugButton from "@/components/ReportBugButton";
 import "./globals.css";
 
-// Prompt renders Thai cleanly at every weight and is self-hosted by Next.js
-// at build time (no runtime dependency on an external font CDN). Same
-// typeface used in the Landing/Login design mockup for consistency.
-const prompt = Prompt({
-  subsets: ["thai", "latin"],
-  weight: ["400", "500", "600", "700"],
+// Noto Sans (Latin and digits) first, then Noto Sans Thai for everything
+// Noto Sans has no glyph for: the Round-07 pairing. Two families rather than
+// one, because faces sharing a weight would otherwise shadow each other.
+// Self-hosted from app/fonts (OFL, see LICENSE-Noto.txt).
+const notoLatin = localFont({
+  src: [
+    { path: "./fonts/NotoSans-Regular.ttf", weight: "400", style: "normal" },
+    { path: "./fonts/NotoSans-Bold.ttf", weight: "700", style: "normal" },
+  ],
+  variable: "--font-noto-latin",
+  display: "swap",
+});
+const notoThai = localFont({
+  src: [
+    { path: "./fonts/NotoSansThai-Regular.ttf", weight: "400", style: "normal" },
+    { path: "./fonts/NotoSansThai-Bold.ttf", weight: "700", style: "normal" },
+  ],
+  variable: "--font-noto-thai",
   display: "swap",
 });
 
@@ -44,16 +56,17 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#065f46", // tints the mobile browser chrome to the brand colour
+  themeColor: "#FCFDFE", // matches the A+B header surface
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="th" className="h-full">
-      <body className={`${prompt.className} min-h-full flex flex-col bg-zinc-50 text-zinc-900`}>
+      <body className={`${notoLatin.variable} ${notoThai.variable} min-h-full flex flex-col bg-[var(--page)] text-[var(--ink)]`}>
         <SessionProviderWrapper>
           <NavBar />
-          <main className="flex-1 pb-20 sm:pb-0">{children}</main>
+          {/* Bottom padding clears the mobile tab bar (64px + iOS safe area). */}
+          <main className="flex-1 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
           <ReportBugButton />
         </SessionProviderWrapper>
       </body>

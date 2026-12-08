@@ -30,7 +30,7 @@ const DIGIT_TEXT = [
 const PLACE_TEXT = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];
 
 /** Reads a non-negative integer 0-999999 as Thai text (no "บาท" suffix). */
-function readSixDigitGroup(n: number): string {
+function readSixDigitGroup(n: number, hasHigherGroup = false): string {
   if (n === 0) return "";
   const digits = String(n);
   const len = digits.length;
@@ -42,7 +42,8 @@ function readSixDigitGroup(n: number): string {
     if (digit === 0) continue;
 
     if (place === 0) {
-      result += digit === 1 && len > 1 ? "เอ็ด" : DIGIT_TEXT[digit];
+      // 1,000,001 is "หนึ่งล้านเอ็ด": a lone 1 after a ล้าน group still reads เอ็ด.
+      result += digit === 1 && (len > 1 || hasHigherGroup) ? "เอ็ด" : DIGIT_TEXT[digit];
     } else if (place === 1) {
       if (digit === 1) {
         result += "สิบ";
@@ -65,6 +66,7 @@ function readInteger(n: number): string {
 
   let result = "";
   let remaining = n;
+  const hasHigherGroup = n >= 1_000_000;
 
   if (remaining >= 1_000_000) {
     const millions = Math.floor(remaining / 1_000_000);
@@ -73,7 +75,7 @@ function readInteger(n: number): string {
     if (remaining === 0) return result;
   }
 
-  result += readSixDigitGroup(remaining);
+  result += readSixDigitGroup(remaining, hasHigherGroup);
   return result;
 }
 
@@ -91,8 +93,14 @@ export function numberToThaiBahtText(amount: number): string {
   const baht = Math.floor(totalSatang / 100);
   const satang = totalSatang % 100;
 
-  let text = readInteger(baht) + "บาท";
-  text += satang === 0 ? "ถ้วน" : readInteger(satang) + "สตางค์";
+  let text: string;
+  if (baht === 0 && satang > 0) {
+    // 0.50 is read "ห้าสิบสตางค์", not "ศูนย์บาทห้าสิบสตางค์".
+    text = readInteger(satang) + "สตางค์";
+  } else {
+    text = readInteger(baht) + "บาท";
+    text += satang === 0 ? "ถ้วน" : readInteger(satang) + "สตางค์";
+  }
 
   return (negative ? "ลบ" : "") + text;
 }

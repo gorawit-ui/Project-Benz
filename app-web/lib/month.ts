@@ -25,13 +25,31 @@ export const THAI_MONTH_NAMES = [
   "ธันวาคม",
 ] as const;
 
-/** Buddhist-year, zero-padded-month, Thai-month-name label for a given Date. */
+/**
+ * The calendar date in Thailand (Asia/Bangkok, UTC+7) for an instant, as
+ * "YYYY-MM-DD". The server runs in UTC on Vercel, so `new Date()`'s own
+ * year/month/day are 7 hours behind: between 00:00 and 06:59 Bangkok time
+ * they still read yesterday — on the 1st of a month, last month. Anything
+ * that means "today for the user" must go through here.
+ */
+export function bangkokIsoDate(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/**
+ * Buddhist-year, zero-padded-month, Thai-month-name label for a given
+ * instant, taken in Bangkok time (see bangkokIsoDate) — not the server's
+ * UTC clock, which files early-morning receipts into the previous month.
+ */
 export function formatThaiMonthLabel(date: Date): string {
-  const buddhistYear = date.getFullYear() + 543;
-  const monthIndex0 = date.getMonth(); // 0-11
-  const monthNumber = String(monthIndex0 + 1).padStart(2, "0");
-  const monthName = THAI_MONTH_NAMES[monthIndex0];
-  return `${buddhistYear}-${monthNumber} ${monthName}`;
+  return monthLabelForBillDate(bangkokIsoDate(date));
 }
 
 /**
@@ -43,7 +61,14 @@ export function formatThaiMonthLabel(date: Date): string {
  */
 /** True for a string produced by formatThaiMonthLabel/monthLabelForBillDate — used to pick month-data tabs out of a spreadsheet's tab list, ignoring the template tab and any other non-month tab (e.g. a "คำอธิบาย" legend tab). */
 export function isMonthTabName(title: string): boolean {
-  return /^\d{4}-\d{2} /.test(title);
+  // Exact shape only — "<พ.ศ.>-<01..12> <that month's Thai name>". A prefix
+  // check let `?month=2569-12 x'` create a tab whose quote then broke the
+  // A1 range of every later save for the whole team.
+  const match = /^(\d{4})-(\d{2}) (.+)$/.exec(title);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return year >= 2500 && year <= 2700 && month >= 1 && month <= 12 && match[3] === THAI_MONTH_NAMES[month - 1];
 }
 
 export function monthLabelForBillDate(billDate?: string): string {
@@ -59,5 +84,5 @@ export function monthLabelForBillDate(billDate?: string): string {
       }
     }
   }
-  return formatThaiMonthLabel(new Date());
+  return monthLabelForBillDate(bangkokIsoDate());
 }

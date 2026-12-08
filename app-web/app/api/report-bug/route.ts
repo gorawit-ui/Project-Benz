@@ -4,6 +4,9 @@ import { authOptions } from "@/lib/auth";
 import { getTeamByKey } from "@/lib/teams";
 import { uploadReceiptFile } from "@/lib/drive";
 import { notifyBug, SlackNotConfiguredError } from "@/lib/slack";
+import { logError } from "@/lib/log";
+import { IMAGE_TYPES, sniffMime } from "@/lib/fileType";
+import { readFormData } from "@/lib/requestBody";
 
 const BUG_REPORT_DRIVE_SUBFOLDER = "แจ้งบัค";
 
@@ -35,8 +38,13 @@ export async function POST(req: NextRequest) {
   if (!session?.accessToken) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (!getTeamByKey(session.team?.key)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
-  const formData = await req.formData();
+  const read = await readFormData(req);
+  if (!read.ok) return read.response;
+  const formData = read.form;
   const message = ((formData.get("message") as string) || "").trim();
   if (!message) {
     return NextResponse.json({ error: "กรุณาอธิบายปัญหาที่เจอ" }, { status: 400 });
@@ -64,8 +72,11 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const mimeType = screenshotFile.type || "application/octet-stream";
       const buffer = Buffer.from(await screenshotFile.arrayBuffer());
+      const mimeType = sniffMime(buffer);
+      if (!mimeType || !IMAGE_TYPES.includes(mimeType)) {
+        return NextResponse.json({ error: "ไฟล์ที่แนบต้องเป็นรูปภาพ JPG หรือ PNG" }, { status: 400 });
+      }
       const filename = `bug-${Date.now()}${extensionForMimeType(mimeType)}`;
 
       // All bug-report screenshots go into one flat "แจ้งบัค" subfolder
@@ -91,7 +102,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("POST /api/report-bug failed", err);
+    logError("POST /api/report-bug failed", err);
     if (err instanceof SlackNotConfiguredError) {
       return NextResponse.json({ error: err.message }, { status: 500 });
     }

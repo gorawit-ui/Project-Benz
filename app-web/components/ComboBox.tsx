@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CategoryIcon, Icon } from "./ui";
 
 /**
  * Type-to-search picker for the Odoo หมวดหมู่ / Acc name fields.
@@ -55,6 +56,30 @@ interface ComboBoxProps {
    * hard to read: it's a subtitle, not a tag.
    */
   optionLayout?: "chip" | "stacked";
+  /**
+   * Opt-in A+B picker look (the single-bill form's หมวดหมู่ / Acc name rows).
+   * Closed, the field shows the chosen option as a bold name with its code
+   * underneath (plus a category badge with `categoryIcons`). Open, it becomes
+   * a full-screen picker on phones and a search panel under the row on
+   * desktop. The same <input> is the search box in both, so ids, labels and
+   * free-text typing behave exactly as in the default look.
+   *
+   * On desktop the panel is positioned against the nearest positioned
+   * ancestor, so give the surrounding row `position: relative`. On phones
+   * no ancestor may set transform/filter, or `fixed` stops covering the screen.
+   */
+  picker?: {
+    /** Heading of the open picker, e.g. "เลือกหมวดหมู่". */
+    title: string;
+    /** Caption beside the search box on phones, e.g. "ค้นหาหมวดหมู่". */
+    searchLabel: string;
+    /** Shown in the closed row while nothing is picked. */
+    emptyLabel: string;
+    /** Trailing icon of the closed row. */
+    icon?: "chevron-down" | "search";
+    /** Lead each option (and the chosen value) with its CategoryIcon. */
+    categoryIcons?: boolean;
+  };
 }
 
 /**
@@ -99,6 +124,7 @@ export default function ComboBox({
   id,
   className,
   optionLayout = "chip",
+  picker,
 }: ComboBoxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState<string | null>(null); // null = not filtering yet
@@ -148,6 +174,14 @@ export default function ComboBox({
     onChange(option);
     setQuery(null);
     setOpen(false);
+    // The picker covers the screen on phones — drop the keyboard with it.
+    if (picker) inputRef.current?.blur();
+  }
+
+  function close() {
+    setOpen(false);
+    setQuery(null);
+    inputRef.current?.blur();
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -169,6 +203,154 @@ export default function ComboBox({
       setOpen(false);
       setQuery(null);
     }
+  }
+
+  if (picker) {
+    const known = value ? normalised.find((o) => o.value === value) ?? normaliseOption(value) : null;
+    const heading = (
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[22px] font-bold text-[var(--ink)] md:text-[20px]">{picker.title}</h2>
+        <button
+          type="button"
+          aria-label="ปิด"
+          title="ปิด"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={close}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[#EFF4F2] text-[var(--brand-deep)] hover:bg-[var(--mint)] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--brand)]"
+        >
+          <Icon name="close" size={20} />
+        </button>
+      </div>
+    );
+    return (
+      <div
+        ref={wrapperRef}
+        className={`min-w-0 flex-1 md:static ${
+          open ? "max-md:fixed max-md:inset-0 max-md:z-50 max-md:flex max-md:flex-col max-md:bg-[var(--surface)]" : "relative"
+        }`}
+      >
+        {/* Phone-only sheet header; the desktop panel carries its own below. */}
+        <div className={open ? "border-b border-[var(--line)] px-4 pb-2 md:hidden" : "hidden"}>
+          <div aria-hidden="true" className="mx-auto mb-1 mt-2 h-1 w-9 rounded-full bg-[#7A8C87]" />
+          {heading}
+        </div>
+        <div
+          className={`relative flex min-w-0 items-center ${
+            open ? "max-md:mx-4 max-md:mt-3 max-md:gap-3 max-md:border-b-2 max-md:border-[var(--brand)]" : ""
+          }`}
+        >
+          <span aria-hidden="true" className={open ? "shrink-0 text-[13px] font-bold text-[var(--muted)] md:hidden" : "hidden"}>
+            {picker.searchLabel}
+          </span>
+          <input
+            ref={inputRef}
+            id={id}
+            className={`block min-h-[52px] w-full min-w-0 rounded-[10px] border border-transparent bg-transparent py-2 pl-2 pr-8 text-[16px] placeholder:text-[var(--muted)] focus:outline-none ${
+              open
+                ? "text-left text-[var(--ink)] max-md:focus-visible:!outline-none md:bg-[var(--mint)] md:text-right"
+                : `text-right ${known ? "text-transparent caret-transparent" : "text-[var(--ink)]"}`
+            }`}
+            // Open, the box is a search field and starts empty; closed it
+            // holds the committed value (hidden behind the drawn summary).
+            value={open ? query ?? "" : query ?? value}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              onChange(e.target.value); // keep free text working
+              setOpen(true);
+              setHighlight(0);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={(e) => {
+              if (!wrapperRef.current?.contains(e.relatedTarget as Node | null)) {
+                setOpen(false);
+                setQuery(null);
+              }
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={open ? placeholder : picker.emptyLabel}
+            required={required}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            autoComplete="off"
+          />
+          {/* The chosen option as the design draws it: badge, full name, code
+              underneath. The input below keeps the real value and stays the
+              click target. */}
+          {!open && known && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 right-8 flex items-center justify-end gap-2 overflow-hidden"
+            >
+              {picker.categoryIcons && <CategoryIcon category={known.value} size={31} />}
+              <span className="min-w-0 text-right leading-tight">
+                <span className="block break-words text-[16px] font-bold text-[var(--ink)]">{known.label}</span>
+                {known.meta && <span className="mt-0.5 block text-[13px] tabular-nums text-[var(--muted)]">{known.meta}</span>}
+              </span>
+            </span>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              if (open) close();
+              else inputRef.current?.focus();
+            }}
+            className={`absolute right-0 top-0 flex h-full cursor-pointer items-center px-1.5 text-[var(--brand)] ${open ? "max-md:hidden" : ""}`}
+          >
+            <Icon
+              name={picker.icon ?? "chevron-down"}
+              size={18}
+              className={`transition-transform ${picker.icon !== "search" && open ? "rotate-180" : ""}`}
+            />
+          </button>
+        </div>
+
+        {open && (
+          <div className="max-md:mx-4 max-md:mt-3 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:pb-6 md:absolute md:inset-x-0 md:top-full md:z-30 md:mt-1 md:rounded-[18px] md:bg-[var(--surface)] md:p-3 md:shadow-[var(--overlay-shadow)]">
+            <div className="mb-2 hidden md:block">{heading}</div>
+            <ul ref={listRef} id={listId} role="listbox" className="overscroll-contain md:max-h-[320px] md:overflow-y-auto">
+              {filtered.length === 0 ? (
+                <li className="px-3 py-3 text-[15px] text-[var(--muted)]">ไม่พบตัวเลือกที่ตรงกัน (พิมพ์เองได้)</li>
+              ) : (
+                filtered.map((option, i) => {
+                  const selected = option.value === value;
+                  return (
+                    <li key={option.value} role="option" aria-selected={selected}>
+                      <button
+                        type="button"
+                        // onMouseDown, not onClick: the input's blur would
+                        // otherwise close the list before the click registers.
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          commit(option.value);
+                        }}
+                        onMouseEnter={() => setHighlight(i)}
+                        className={`flex min-h-[52px] w-full items-center gap-3 border-b border-[var(--line)] px-3 py-2 text-left ${
+                          selected ? "rounded-[14px] bg-[var(--mint)]" : i === highlight ? "bg-[var(--surface-subtle)]" : ""
+                        }`}
+                      >
+                        {picker.categoryIcons && <CategoryIcon category={option.value} size={31} />}
+                        <span className="min-w-0 flex-1 leading-tight">
+                          <span className="block break-words text-[15px] font-bold text-[var(--ink)]">{option.label}</span>
+                          {option.meta && (
+                            <span className="mt-0.5 block text-[13px] tabular-nums text-[var(--muted)]">{option.meta}</span>
+                          )}
+                        </span>
+                        {selected && <Icon name="check" size={20} className="text-[var(--brand-deep)]" />}
+                      </button>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
   }
 
   const inputClass =
